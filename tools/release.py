@@ -94,12 +94,26 @@ def sign_manifest(raw: bytes) -> bytes:
     return base64.b64encode(key.sign(raw)) + b"\n"
 
 
+def exe_version(exe: Path) -> str:
+    """ProductVersion stamped into the exe by version_info.txt."""
+    import win32api
+    try:
+        lang, cp = win32api.GetFileVersionInfo(str(exe), "\\VarFileInfo\\Translation")[0]
+        return win32api.GetFileVersionInfo(
+            str(exe), f"\\StringFileInfo\\{lang:04X}{cp:04X}\\ProductVersion")
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
 def cmd_sign(a):
     if not KEY_FILE.exists():
         sys.exit("No signing key. Run: python tools/release.py keygen")
     exe = Path(a.exe)
     data = exe.read_bytes()
     v = a.version or version()
+    built = exe_version(exe)
+    if built != v:  # a failed build leaves the previous exe behind: never sign that one
+        sys.exit(f"{exe} is version {built}, not {v}. Run build.ps1 again and check it passed.")
     manifest = {
         "app": "kiloframe", "version": v, "tag": f"v{v}",
         "sha256": hashlib.sha256(data).hexdigest(), "size": len(data),
