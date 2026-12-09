@@ -266,6 +266,15 @@ class Queue:
         d["progress"] = (done + running) / total
         return d
 
+    def waiting_task(self, job_id: int) -> TaskSpec | None:
+        """The job's first task still waiting for a PC (for "why is it waiting?")."""
+        r = self.db.one(
+            "SELECT t.id AS tid, t.job_id, t.frame_start, t.frame_end, t.needs_json, "
+            "j.renderer, j.scene, j.output, j.device, j.options_json FROM tasks t "
+            "JOIN jobs j ON j.id = t.job_id WHERE t.job_id = ? AND t.state = 'queued' "
+            "ORDER BY t.frame_start LIMIT 1", (job_id,))
+        return self._spec(r) if r else None
+
     def jobs(self, limit: int = 200) -> list[dict]:
         ids = [r["id"] for r in self.db.q("SELECT id FROM jobs ORDER BY id DESC LIMIT ?", (limit,))]
         out = []

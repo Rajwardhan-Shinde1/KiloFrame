@@ -51,7 +51,7 @@ def farm(tmp_path):
                           roots_ok={str(root): True, str(other): True})
 
     agent = WorkerAgent(lambda: c, lambda: dict(settings), caps_fn=caps_fn,
-                        renderer_override=lambda name: FakeRenderer())
+                        renderer_override=lambda name: FakeRenderer(), save_fn=settings.update)
     agent.POLL_EVERY_S, agent.HEARTBEAT_EVERY_S, agent.RETRY_EVERY_S = 0.2, 0.3, 0.5
     FakeRenderer.started = 0
 
@@ -228,3 +228,19 @@ def test_busy_gpu_renders_on_cpu(farm, monkeypatch):
     farm.svc.queue.requeue_task(farm.svc.queue.job(spec_jid)["tasks"][0]["id"])
     run_once(farm)
     assert seen == ["gpu", "cpu"]
+
+
+def test_worker_follows_managers_shared_folders(farm):
+    """The Manager's list of shared folders is the farm's: a PC that joined before a folder
+    was added learns it within a poll, not only at pairing."""
+    farm.agent.ensure_fn = lambda roots, letters, prompt=False: []
+    farm.agent.start()
+    wid = farm.settings["worker_id"]
+    assert wait_for(lambda: farm.svc.queue.worker_caps(wid) is not None)
+    new = [str(farm.root), str(farm.other)]
+    farm.svc.roots, farm.svc.drive_letters = list(new), {str(farm.other): "Q:"}
+    assert wait_for(lambda: farm.settings["shared_roots"] == new, timeout=10)
+    assert farm.settings["drive_letters"] == {str(farm.other): "Q:"}
+    farm.svc.roots, farm.svc.drive_letters = [], {}  # a Manager with none never wipes a PC's list
+    time.sleep(1.5)
+    assert farm.settings["shared_roots"] == new

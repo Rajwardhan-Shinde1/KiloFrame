@@ -99,6 +99,28 @@ def renderers_label(name: str) -> str:
     return {"blender": "Blender", "unreal": "Unreal"}.get(name, name.title())
 
 
+def waiting_reason(queue, job: dict, now: float | None = None) -> str | None:
+    """Why a waiting job isn't rendering, in plain words; None when a PC can take it."""
+    from .manager import match
+    if job.get("state") != "queued" or any(t["state"] == "running" for t in job["tasks"]):
+        return None
+    task = queue.waiting_task(job["id"])
+    if task is None:
+        return None
+    now = time.time() if now is None else now
+    online = [w for w in queue.workers()
+              if w["caps"] and w.get("last_seen") and now - w["last_seen"] < ONLINE_S]
+    if not online:
+        return "No PC is online. Start Kiloframe on a PC that renders."
+    reasons = []
+    for w in online:
+        why = match.why_not(task, WorkerCaps.from_dict(w["caps"]))
+        if why is None:
+            return None  # this PC takes it at its next check (every few seconds)
+        reasons.append(f"{w['name']} {why}")
+    return "No PC can take it: " + "; ".join(reasons) + "."
+
+
 # ------------------------------------------------------------------ job form
 def this_pc_names() -> set[str]:
     import socket
@@ -306,7 +328,8 @@ def make_handler(rt, port: int):
                 "eta_s": eta_s(j), "cost": job_cost(j),
                 "version": (j.get("options") or {}).get("version"),
                 "running": sum(1 for t in j["tasks"] if t["state"] == "running"),
-                "failed": sum(1 for t in j["tasks"] if t["state"] == "failed")}
+                "failed": sum(1 for t in j["tasks"] if t["state"] == "failed"),
+                "waiting_reason": waiting_reason(rt.queue, j) if rt.queue else None}
 
         def _job_detail(self, jid: int, task: str | None):
             if rt.queue:

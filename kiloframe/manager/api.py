@@ -22,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .. import __version__
+from ..paths import roots_key
 from ..model import Progress, WorkerCaps
 from .pairing import PairingCodes, hash_secret, new_secret, secret_ok
 from .queue import Queue
@@ -224,7 +225,8 @@ class _Handler(BaseHTTPRequestHandler):
         if self.svc.take_update_request(wid) or caps.version != __version__:
             return self._send(200, {"task": None, "update": True, "version": __version__})
         t = self.svc.queue.next_task(caps)
-        return self._send(200, {"task": t.to_dict() if t else None})
+        return self._send(200, {"task": t.to_dict() if t else None,
+                                "roots_key": roots_key(self.svc.roots, self.svc.drive_letters)})
 
     def _heartbeat(self, wid, tid, _q):
         d = self._json()

@@ -131,3 +131,21 @@ def test_queue_records_gpu_failure_as_cpu_retry(tmp_path):
     t = q.next_task(c)
     q.fail(t.task_id, "A", "CUDA error: Out of memory", oom=True, on_gpu=True)
     assert q.job(t.job_id)["tasks"][0]["needs"]["device"] == "cpu"
+
+
+def test_why_not_says_why_in_plain_words():
+    assert match.why_not(task(), caps()) is None
+    assert "Blender 5.1" in match.why_not(task(), caps(versions=("5.0.1",)))
+    assert "has Blender 5.0" in match.why_not(task(), caps(versions=("5.0.1",)))
+    assert "paused" in match.why_not(task(), caps(enabled=False))
+    other = {r"\\TZ_Server\Shared": True}
+    assert "192.168.1.240" in match.why_not(task(), caps(roots=other))
+    assert "GPU" in match.why_not(task(device="gpu"), caps(gpu_busy=True))
+
+
+def test_eligible_agrees_with_why_not():
+    cases = [caps(), caps(versions=("4.2.0",)), caps(enabled=False), caps(roots={}),
+             caps(gpu_busy=True), caps(vram=0, devices=("CPU",))]
+    for t in (task(), task(device="gpu"), task(needs={"version": "5.1", "min_ram_gb": 100})):
+        for c in cases:
+            assert match.eligible(t, c) == (match.why_not(t, c) is None)

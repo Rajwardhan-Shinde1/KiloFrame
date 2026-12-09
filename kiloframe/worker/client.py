@@ -143,10 +143,12 @@ class ManagerClient:
         return self._call("POST", API_PREFIX + "hello", {"caps": caps.to_dict()})
 
     update_requested = False   # set by next_task: the Manager wants this PC to update
+    roots_key = None           # set by next_task: fingerprint of the farm's shared folders
 
     def next_task(self) -> TaskSpec | None:
         d = self._call("POST", API_PREFIX + "tasks/next", {})
         self.update_requested = bool(d.get("update"))
+        self.roots_key = d.get("roots_key")  # the Manager's shared folders changed?
         t = d.get("task")
         return TaskSpec.from_dict(t) if t else None
 

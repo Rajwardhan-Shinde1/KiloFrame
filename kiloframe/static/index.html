@@ -87,6 +87,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--s1);outline-offs
 .note{color:var(--ink-2);font-size:12px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--ring);border-radius:10px;padding:9px 12px;margin-top:12px}
 .warn{color:var(--ink);background:color-mix(in srgb,var(--warn) 14%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--warn) 45%,transparent);border-radius:10px;padding:9px 12px;font-size:12.5px;margin-top:12px}
 .warn ul{margin:4px 0 0;padding-left:18px}
+.why{font-size:11.5px;color:var(--ink-2);margin-top:5px;max-width:280px;line-height:1.35}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--ring);color:var(--ink-2);white-space:nowrap}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--ink-3);flex:none}
 .st-done .dot,.dot.done,.dot.idle{background:var(--done)}
@@ -227,7 +228,7 @@ async function pageQueue(m){
     h+=`<div class="panel"><table><thead><tr><th>Job</th><th>State</th><th>Progress</th><th class="n">Frames</th><th class="n">Time left</th><th class="n">Energy</th><th class="n">Priority</th></tr></thead><tbody>`;
     for(const j of jobs){
       h+=`<tr class="click" onclick="go('job',${j.id})"><td><b>${esc(j.name)}</b><div class="muted" style="font-size:12px">${esc(base(j.scene))}${j.version?' · Blender '+esc(j.version):''}</div></td>
-        <td>${pill(j.state)}</td><td><div class="bar"><span style="width:${(j.progress*100).toFixed(1)}%"></span></div></td>
+        <td>${pill(j.state)}${j.waiting_reason?`<div class="why">${esc(j.waiting_reason)}</div>`:''}</td><td><div class="bar"><span style="width:${(j.progress*100).toFixed(1)}%"></span></div></td>
         <td class="n">${j.frames_done} / ${j.frames_total}</td><td class="n">${j.eta_s!=null?dur(j.eta_s):'—'}</td>
         <td class="n">${costText(j.cost)}</td><td class="n">${j.priority}</td></tr>`;
     }
@@ -246,6 +247,7 @@ async function pageJob(m,first){
   const c=j.cost||{};
   let h=`<div class="head"><div><h1><a href="#" onclick="go('queue');return false" class="muted" style="text-decoration:none">Queue</a> / ${esc(j.name)} ${pill(j.state)}</h1>
       <p class="sub">${esc(j.scene)} → ${esc(j.output)}</p></div><div class="r">${acts}</div></div>
+    ${j.waiting_reason?`<div class="warn" style="margin-bottom:16px"><b>Why it's waiting:</b> ${esc(j.waiting_reason)}</div>`:''}
     <div class="grid cards">
       <div class="card"><div class="k">Progress</div><div class="v">${Math.round(j.progress*100)}%</div><div class="s">${j.frames_done} of ${j.frames_total} frames</div></div>
       <div class="card"><div class="k">Time left</div><div class="v">${j.eta_s!=null?dur(j.eta_s):'—'}</div><div class="s">${j.running} PC${j.running===1?'':'s'} rendering</div></div>

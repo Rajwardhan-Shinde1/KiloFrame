@@ -21,6 +21,14 @@ def to_unc(path: str) -> str:
         return path
 
 
+def roots_key(roots: list[str], letters: dict) -> str:
+    """Short fingerprint of a farm's shared folders, so PCs can tell when theirs is stale."""
+    import hashlib
+    import json
+    raw = json.dumps([list(roots or []), sorted((letters or {}).items())])
+    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+
+
 def local_shares() -> list[tuple[str, str]]:
     """Folders this PC shares on the network: [(local folder, \\\\THIS-PC\\name)].
     Hidden admin shares (C$, ADMIN$) and printers are left out."""

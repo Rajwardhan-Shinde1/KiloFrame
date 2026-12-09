@@ -163,3 +163,17 @@ def test_add_share_endpoint_checks_the_folder(rt):
     st, d = call(rt, "POST", "/api/shares/add", {"root": r"\\127.0.0.1\kiloframe-no-such-share"})
     assert st == 200 and not d["ok"] and d["problem"]
     assert config.load()["shared_roots"] == [str(rt.root)]
+
+
+def test_waiting_job_says_why(rt):
+    scene = blend(rt.root / "w.blend")
+    add_worker(rt, "5.0.1")
+    st, d = call(rt, "POST", "/api/jobs", job(rt, scene, version="5.0"))
+    jid = d["job_id"]
+    rows = call(rt, "GET", "/api/jobs")[1]["jobs"]
+    assert rows[0]["waiting_reason"] is None  # PC-2 can take it
+    rt.queue.update_worker(WorkerCaps.from_dict(
+        rt.queue.worker_caps("w1").to_dict() | {"render_enabled": False}))
+    rows = call(rt, "GET", "/api/jobs")[1]["jobs"]
+    assert "paused" in rows[0]["waiting_reason"] and "PC-2" in rows[0]["waiting_reason"]
+    assert call(rt, "GET", f"/api/jobs/{jid}")[1]["job"]["waiting_reason"]

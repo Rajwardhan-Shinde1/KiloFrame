@@ -25,7 +25,7 @@ from typing import Callable
 from .. import __version__, renderers
 from ..manager import match
 from ..model import Progress, TaskSpec, WorkerCaps
-from ..paths import check_access, inside_roots
+from ..paths import check_access, inside_roots, roots_key
 
 log = logging.getLogger("kiloframe.worker")
 
@@ -150,8 +150,12 @@ class WorkerAgent:
                  energy_fn: Callable[[str, float], dict | None] | None = None,
                  ensure_fn: Callable[..., list] | None = None,
                  update_fn: Callable[[object], dict] | None = None,
-                 on_restart: Callable[[], None] | None = None):
+                 on_restart: Callable[[], None] | None = None,
+                 save_fn: Callable[[dict], object] | None = None):
         self.client_factory = client_factory
+        if save_fn is None:
+            from ..config import save as save_fn
+        self.save_fn = save_fn
         self.settings_fn = settings_fn
         self.caps_fn = caps_fn or default_caps
         self.renderer_for = renderer_override or renderers.get
@@ -258,6 +262,9 @@ class WorkerAgent:
             return self.POLL_EVERY_S
         self._set("idle")
         task = client.next_task()
+        key = getattr(client, "roots_key", None)
+        if key and key != roots_key(s.get("shared_roots") or [], s.get("drive_letters") or {}):
+            self._caps_at = 0.0  # say hello again now: its answer has the new list
         if getattr(client, "update_requested", False):
             self._update_pending = True
             return 0.0
@@ -279,6 +286,17 @@ class WorkerAgent:
         except Exception:  # noqa: BLE001
             log.exception("shared-folder check failed")
         self._caps = None  # report the new roots_ok with the next hello
+
+    def _follow_roots(self, reply: dict, s: dict) -> None:
+        """The Manager's shared folders are the farm's: take them (never an empty list)."""
+        roots = [str(r) for r in (reply.get("roots") or []) if r]
+        letters = {str(k): str(v) for k, v in (reply.get("drive_letters") or {}).items()}
+        if not roots:
+            return
+        if roots != list(s.get("shared_roots") or []) or letters != dict(s.get("drive_letters") or {}):
+            log.info("shared folders from the Manager: %s", roots)
+            self.save_fn({"shared_roots": roots, "drive_letters": letters})
+            self._caps_at = 0.0  # next tick: connect them, check them, report roots_ok
 
     UPDATE_RETRY_S = 60
 
@@ -322,6 +340,7 @@ class WorkerAgent:
             self._caps_at = now
             if reply.get("version") and reply["version"] != __version__:
                 self._update_pending = True  # follow the Manager's version
+            self._follow_roots(reply, s)
         self._caps = caps
         return caps
 
