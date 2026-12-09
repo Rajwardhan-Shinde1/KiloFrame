@@ -1,3 +1,4 @@
+from kiloframe import __version__
 import sys
 import time
 from pathlib import Path
@@ -43,7 +44,7 @@ def farm(tmp_path):
                 "worker_id": p["worker_id"]}
 
     def caps_fn(s):
-        return WorkerCaps(worker_id=p["worker_id"], name="PC-2", version="0.1.0",
+        return WorkerCaps(worker_id=p["worker_id"], name="PC-2", version=__version__,
                           installs={"blender": [Install("blender", "5.1.1", sys.executable,
                                                         ["CPU"])]},
                           hw={"ram_gb": 64, "gpus": []}, gpu_busy=False, render_enabled=True,

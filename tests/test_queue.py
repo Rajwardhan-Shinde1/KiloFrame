@@ -1,3 +1,4 @@
+from kiloframe import __version__
 import pytest
 
 from kiloframe.manager.queue import Queue
@@ -5,7 +6,7 @@ from kiloframe.model import JobSpec, Progress, TaskSpec, WorkerCaps
 
 
 def caps(wid):
-    return WorkerCaps(worker_id=wid, name=wid, version="0.1.0", installs={}, hw={},
+    return WorkerCaps(worker_id=wid, name=wid, version=__version__, installs={}, hw={},
                       gpu_busy=False, render_enabled=True, roots_ok={})
 
 

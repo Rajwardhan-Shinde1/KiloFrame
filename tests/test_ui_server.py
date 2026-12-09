@@ -1,3 +1,4 @@
+from kiloframe import __version__
 import http.client
 import json
 
@@ -45,7 +46,7 @@ def blend(path, header=b"BLENDER-v402"):
 
 def add_worker(rt, version="5.1.1"):
     rt.queue.update_worker(WorkerCaps(
-        worker_id="w1", name="PC-2", version="0.1.0",
+        worker_id="w1", name="PC-2", version=__version__,
         installs={"blender": [Install("blender", version, "C:/b/blender.exe", ["CPU"])]},
         hw={"ram_gb": 64, "gpus": []}, gpu_busy=False, render_enabled=True,
         roots_ok={str(rt.root): True}))

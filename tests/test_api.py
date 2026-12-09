@@ -1,3 +1,4 @@
+from kiloframe import __version__
 import json
 import urllib.error
 
@@ -23,7 +24,7 @@ def svc(tmp_path):
 
 
 def caps(wid):
-    return WorkerCaps(worker_id=wid, name="PC-2", version="0.1.0",
+    return WorkerCaps(worker_id=wid, name="PC-2", version=__version__,
                       installs={"blender": [Install("blender", "5.1.1", "C:/b/blender.exe",
                                                     ["CPU"])]},
                       hw={"ram_gb": 64, "gpus": []}, gpu_busy=False, render_enabled=True,

@@ -1,3 +1,4 @@
+from kiloframe import __version__
 from kiloframe.manager import match
 from kiloframe.manager.queue import Queue
 from kiloframe.model import Install, JobSpec, Progress, TaskSpec, WorkerCaps
@@ -14,7 +15,7 @@ def task(device="cpu", needs=None, renderer="blender"):
 def caps(wid="A", versions=("5.1.1",), devices=("OPTIX", "CUDA", "CPU"), vram=32.0, ram=64.0,
          gpu_busy=False, enabled=True, roots=None, override="job"):
     return WorkerCaps(
-        worker_id=wid, name=wid, version="0.1.0",
+        worker_id=wid, name=wid, version=__version__,
         installs={"blender": [Install("blender", v, f"C:/b{v}/blender.exe", list(devices))
                               for v in versions]},
         hw={"cpu": "x", "cores": 8, "threads": 16, "ram_gb": ram,
