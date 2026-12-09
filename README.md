@@ -24,7 +24,7 @@ by [Kilowatcher](https://github.com/The-Zenith-AVGC-XR-LLP/KiloWatcher), are com
 ## Install
 
 1. Download **Kiloframe.exe** from the
-   [latest release](https://github.com/The-Zenith-AVGC-XR-LLP/Kiloframe/releases/latest).
+   [latest release](https://github.com/Rajwardhan-Shinde1/KiloFrame/releases/latest).
 2. Put it somewhere permanent (for example `C:\Kiloframe\`) and double-click it. Windows
    SmartScreen may warn that the app is new: click **More info → Run anyway**.
 3. Allow it through Windows Firewall on **private networks** when asked. The PCs talk to
