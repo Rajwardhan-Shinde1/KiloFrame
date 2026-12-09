@@ -1,11 +1,9 @@
 from kiloframe import config
 
-ROOTS = [r"\\192.168.1.240\e", r"\\192.168.1.240\f"]
-
-
-def test_defaults_have_shared_roots():
-    assert config.load()["shared_roots"] == ROOTS
-    assert config.load()["drive_letters"] == {ROOTS[0]: "Z:", ROOTS[1]: "S:"}
+def test_new_install_has_no_one_elses_setup():
+    """Public builds start empty: shared drives come from Settings or from pairing."""
+    d = config.DEFAULTS
+    assert d["shared_roots"] == [] and d["drive_letters"] == {} and d["gpu_busy_apps"] == []
 
 
 def test_save_ignores_unknown_keys():

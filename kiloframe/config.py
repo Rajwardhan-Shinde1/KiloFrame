@@ -34,9 +34,6 @@ LOG_PATH = DATA_DIR / "kiloframe.log"
 LOGS_DIR = DATA_DIR / "logs"
 THUMBS_DIR = DATA_DIR / "thumbs"
 
-ROOT_E = "\\\\192.168.1.240\\e"
-ROOT_F = "\\\\192.168.1.240\\f"
-
 DEFAULTS: dict = {
     "role": "both",                 # manager | worker | both
     "primary_app": None,            # blender | unreal (first-run choice)
@@ -44,9 +41,9 @@ DEFAULTS: dict = {
     "pc_name": os.environ.get("COMPUTERNAME", "This PC"),
     "render_enabled": True,         # this PC takes render tasks
     "device_override": "job",       # job | gpu | cpu
-    "gpu_busy_apps": ["python.exe (train_bpt.py)"],  # while running: no GPU tasks here
-    "shared_roots": [ROOT_E, ROOT_F],
-    "drive_letters": {ROOT_E: "Z:", ROOT_F: "S:"},
+    "gpu_busy_apps": [],            # while one of these runs: no GPU tasks on this PC
+    "shared_roots": [],             # set in Settings (Manager) or received when pairing
+    "drive_letters": {},            # shared root -> drive letter, the same on every PC
     "manager_host": "",             # worker: the Manager it paired with
     "manager_port": LAN_PORT,
     "worker_id": "",

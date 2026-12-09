@@ -355,7 +355,7 @@ async function pageSettings(m){
    <label><input type="checkbox" id="sNoScripts" ${s.never_run_scene_scripts?'checked':''}>Never run scripts inside .blend files here</label>
    <label><input type="checkbox" id="sAuto" ${d.autostart?'checked':''}>Start with Windows</label>
    <label><input type="checkbox" id="sUpd" ${s.auto_update?'checked':''}>Install updates automatically</label>
-   <label>Keep the GPU free while these apps run (one per line, e.g. <code>python.exe (train_bpt.py)</code>)</label>
+   <label>Keep the GPU free while these apps run (one per line, e.g. <code>python.exe (train.py)</code>)</label>
    <textarea id="sBusy" rows="3">${esc((s.gpu_busy_apps||[]).join('\n'))}</textarea>
    </div>
    <div class="panel"><h2>Shared folders <span class="r"><button class="btn ghost sm" onclick="shareCheck()">Check again</button></span></h2>
