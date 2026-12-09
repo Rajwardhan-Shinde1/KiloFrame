@@ -1,0 +1,79 @@
+"""Which PC may take which task: version, device, memory, busy GPU, shared drives (§5.6)."""
+from __future__ import annotations
+
+import ntpath
+
+from ..model import Install, TaskSpec, WorkerCaps
+from ..paths import inside_roots
+from ..renderers.base import major_minor
+
+GPU_DEVICES = {"OPTIX", "CUDA", "HIP", "ONEAPI", "METAL", "GPU"}
+
+
+def _vkey(v: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in v.split(".") if p.isdigit())
+
+
+def pick_install(task: TaskSpec, caps: WorkerCaps) -> Install | None:
+    """The install that should run this task: same major.minor as needed, newest first."""
+    installs = sorted(caps.installs.get(task.renderer, []), key=lambda i: _vkey(i.version),
+                      reverse=True)
+    want = task.needs.get("version")
+    for inst in installs:
+        if not want or major_minor(inst.version) == want:
+            return inst
+    return None
+
+
+def _has_gpu(inst: Install) -> bool:
+    return any(d.upper() in GPU_DEVICES for d in inst.devices)
+
+
+def _max_vram(caps: WorkerCaps) -> float:
+    return max((g.get("vram_gb") or 0 for g in caps.hw.get("gpus", [])), default=0.0)
+
+
+def _roots_ok(path: str, caps: WorkerCaps) -> bool:
+    return any(ok and inside_roots(path, [root]) for root, ok in caps.roots_ok.items())
+
+
+def eligible(task: TaskSpec, caps: WorkerCaps) -> bool:
+    if not caps.render_enabled:
+        return False
+    if not (_roots_ok(task.scene, caps) and _roots_ok(ntpath.dirname(task.output), caps)):
+        return False
+    inst = pick_install(task, caps)
+    if inst is None:
+        return False
+    gpu_free = _has_gpu(inst) and not caps.gpu_busy and caps.device_override != "cpu"
+    needs_gpu = task.device == "gpu" or task.needs.get("gpu")
+    if needs_gpu and not gpu_free:
+        return False
+    if task.needs.get("min_vram_gb") and not (gpu_free and _max_vram(caps) > task.needs["min_vram_gb"]):
+        return False
+    if task.needs.get("min_ram_gb") and not caps.hw.get("ram_gb", 0) > task.needs["min_ram_gb"]:
+        return False
+    return True
+
+
+def on_fail(needs: dict, caps: WorkerCaps | None, oom: bool) -> dict:
+    """After an out-of-memory failure, the retry needs a PC with more memory than this one."""
+    needs = dict(needs)
+    if not (oom and caps):
+        return needs
+    vram = _max_vram(caps)
+    if vram and not caps.gpu_busy and caps.device_override != "cpu":
+        needs["min_vram_gb"] = max(needs.get("min_vram_gb", 0), vram)
+    else:
+        needs["min_ram_gb"] = max(needs.get("min_ram_gb", 0), caps.hw.get("ram_gb", 0))
+    return needs
+
+
+def farm_versions(all_caps: list[WorkerCaps], app: str) -> set[str]:
+    return {major_minor(i.version) for c in all_caps for i in c.installs.get(app, [])}
+
+
+def suggest_version(file_version: str, available: set[str]) -> str | None:
+    """Nearest version on the farm that is newer than the file's (newer Blender opens it)."""
+    newer = sorted((v for v in available if _vkey(v) > _vkey(file_version)), key=_vkey)
+    return newer[0] if newer else None

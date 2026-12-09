@@ -119,6 +119,8 @@ class Queue:
 
     def _fail_row(self, task_id, r, worker_id, reason, oom, now, caps):
         attempts = r["attempts"] + 1
+        if caps is None and worker_id:
+            caps = self.worker_caps(worker_id)
         needs = self.on_fail(json.loads(r["needs_json"] or "{}"), caps, oom)
         state = "failed" if attempts >= MAX_ATTEMPTS else "queued"
         self.db.x("UPDATE tasks SET state=?, attempts=?, worker=NULL, last_failed_worker=?, "
