@@ -1,0 +1,37 @@
+[project]
+name = "kiloframe"
+version = "0.1.0"
+description = "Kiloframe – render Blender and Unreal jobs across your PCs, with electricity cost per job."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Zenith Avgcxr LLP" }]
+requires-python = ">=3.12"
+dependencies = [
+  "psutil>=7.2",
+  "pywin32>=312",
+  "pystray>=0.19.5",
+  "pillow>=13.0",
+  "pywebview>=6.2",
+  "cryptography>=45",
+  "zstandard>=0.23",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9", "pyinstaller>=6.22"]
+
+[project.scripts]
+kiloframe = "kiloframe.app:main"
+
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["kiloframe", "kiloframe.manager", "kiloframe.worker", "kiloframe.renderers"]
+
+[tool.setuptools.package-data]
+kiloframe = ["static/*"]
+
+[tool.pytest.ini_options]
+markers = ["e2e: end-to-end render on the real share (slow)"]
+addopts = "-m 'not e2e'"
