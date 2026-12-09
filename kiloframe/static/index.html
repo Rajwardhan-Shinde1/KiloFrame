@@ -358,14 +358,48 @@ async function pageSettings(m){
    <label>Keep the GPU free while these apps run (one per line, e.g. <code>python.exe (train_bpt.py)</code>)</label>
    <textarea id="sBusy" rows="3">${esc((s.gpu_busy_apps||[]).join('\n'))}</textarea>
    </div>
-   <div class="panel"><h2>Shared folders</h2><p class="muted" style="margin:0 0 6px;font-size:12.5px">Scenes and outputs must be inside one of these, so every PC finds them.</p>
+   <div class="panel"><h2>Shared folders <span class="r"><button class="btn ghost sm" onclick="shareCheck()">Check again</button></span></h2>
+     <p class="muted" style="margin:0 0 6px;font-size:12.5px">Scenes and outputs must be inside one of these, so every PC finds them. Kiloframe connects them on each PC by itself.</p>
+     <div id="shareList" class="muted" style="font-size:12.5px">Checking…</div>
+     <label>Folders (one per line)</label>
      <textarea id="sRoots" rows="3">${esc((s.shared_roots||[]).join('\n'))}</textarea>
      <div class="row" style="margin-top:12px"><button class="btn" onclick="saveSettings()">Save</button></div></div>
   </div><div>
    <div class="panel" id="pairPanel"></div>
   </div></div>`;
+  shareCheck();
   $('#sRole').value=s.role;$('#sDev').value=s.device_override;$('#sTheme').value=s.theme||'system';
   pairPanel();
+}
+let SHARES=[];
+async function shareCheck(){
+  const el=$('#shareList'); if(!el)return;
+  try{
+    const d=await api('/api/shares');
+    SHARES=d.shares;
+    el.innerHTML=d.shares.map((x,k)=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--grid)">
+      <span class="dot ${x.problem?'failed':'done'}"></span>
+      <div style="flex:1;min-width:0"><b style="color:var(--ink)">${esc(x.root)}</b>${x.letter?` <span class="pill">${esc(x.letter)}</span>`:''}
+        <div>${x.problem?esc(x.problem):'Connected · this PC can open and save files here'}${x.letter_taken?` · ${esc(x.wanted_letter)} is used by another drive here, so Kiloframe uses the full path`:''}</div></div>
+      ${x.problem&&!x.read?`<button class="btn sm" onclick="shareFix(this,${k})">Fix</button>`:''}</div>`).join('')
+      +(d.manager?`<div class="row" style="margin-top:10px"><button class="btn ghost sm" onclick="shareFolder()">Share a folder from this PC…</button>
+        <span style="font-size:12px">For farms without a file server. Only your Windows account gets access.</span></div>`:'');
+  }catch(e){el.textContent=e.message}
+}
+async function shareFix(btn,k){
+  const root=SHARES[k].root;
+  btn.setAttribute('disabled','');btn.textContent='Connecting…';
+  try{const r=await api('/api/shares/fix',{root});toast(r.ok?'Connected':r.problem,!r.ok)}catch(e){toast(e.message,true)}
+  shareCheck();
+}
+async function shareFolder(){
+  let folder;try{folder=(await api('/api/pick-file',{kind:'folder'})).path}catch(e){return toast(e.message,true)}
+  if(!folder)return;
+  const name=prompt('Name for the shared folder (other PCs see it as \\\\'+(S.state.pc_name||'this-pc')+'\\name):',base(folder)||'Renders');
+  if(!name)return;
+  toast('Windows will ask for permission…');
+  try{const r=await api('/api/shares/share',{folder,name});
+    if(r.ok){toast('Shared as '+r.root);pageSettings($('#main'))}else toast(r.problem,true)}catch(e){toast(e.message,true)}
 }
 function pairPanel(){
   const st=S.state||{}, p=$('#pairPanel'); if(!p)return;

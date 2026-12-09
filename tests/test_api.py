@@ -119,3 +119,12 @@ def test_no_command_line_in_task(svc):
     svc.queue.submit(spec, get("blender").split(spec))
     raw = c._call("POST", "/api/v1/tasks/next", {})
     assert not {"argv", "cmd", "command"} & set(json.dumps(raw).replace('"', " ").split())
+
+
+def test_many_calls_no_connection_reset(svc):
+    """Every answer comes after the body is read (else Windows resets: WinError 10053)."""
+    p = pair(svc)
+    c = client.ManagerClient("127.0.0.1", svc.port, p["worker_id"], p["secret"])
+    c.hello(caps(p["worker_id"]))
+    for _ in range(300):
+        assert c.next_task() is None

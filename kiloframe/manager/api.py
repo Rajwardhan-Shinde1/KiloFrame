@@ -32,6 +32,7 @@ DISCOVER_MSG = b"KILOFRAME_DISCOVER_V1"
 API_PREFIX = "/api/v1/"
 MAX_JSON = 1_000_000
 MAX_THUMB = 200 * 1024
+MAX_BODY = 5 * MAX_JSON
 MAX_LOG_LINES = 500
 BAD_AUTH_SLEEP_S = 0.5
 SWEEP_EVERY_S = 15
@@ -71,11 +72,22 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             return -1
 
-    def _json(self) -> dict | None:
+    def _read_body(self) -> bool:
+        """Read the whole request body before answering anything. Answering with unread
+        bytes left makes Windows reset the connection, and the client then sees
+        WinError 10053 instead of the answer."""
         n = self._length()
-        if n < 0 or n > MAX_JSON:
+        if n < 0 or n > MAX_BODY:
+            self._raw = None
+            self.close_connection = True
+            return False
+        self._raw = self.rfile.read(n) if n else b""
+        return True
+
+    def _json(self) -> dict | None:
+        raw = getattr(self, "_raw", None)
+        if raw is None or len(raw) > MAX_JSON:
             return None
-        raw = self.rfile.read(n) if n else b""
         if not raw:
             return {}
         try:
@@ -129,6 +141,8 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not private_ip(self.client_address[0]):
             return self._send(403, {"error": "LAN only"})
+        if not self._read_body():
+            return self._send(413, {"error": "request too large"})
         route, query = self._route()
         if not route:
             return self._send(404, {"error": "not found"})
@@ -136,12 +150,7 @@ class _Handler(BaseHTTPRequestHandler):
             if route == "pair":
                 return self._pair()
             m = _TASK_PATH.match(route)
-            if m and m.group(2) == "thumb" and self._length() > MAX_THUMB:
-                n = self._length()
-                if n <= 5 * MAX_JSON:  # drain it so the client sees the 413, not a reset
-                    self.rfile.read(n)
-                else:
-                    self.close_connection = True
+            if m and m.group(2) == "thumb" and len(self._raw) > MAX_THUMB:
                 return self._send(413, {"error": "thumbnail over 200 KB"})
             wid = self._worker()
             if not wid:
@@ -219,10 +228,9 @@ class _Handler(BaseHTTPRequestHandler):
         return self._send(200, {"ok": True})
 
     def _thumb(self, wid, tid, q):
-        n = self._length()
-        if n <= 0:
+        data = self._raw or b""
+        if not data:
             return self._send(400, {"error": "empty"})
-        data = self.rfile.read(n)
         if not data.startswith(b"\xff\xd8"):
             return self._send(415, {"error": "JPEG only"})
         try:

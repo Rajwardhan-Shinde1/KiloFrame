@@ -206,6 +206,12 @@ def make_handler(rt, port: int):
                 m = re.match(r"^/api/thumbs/(\d+)/([^/]+)$", u.path)
                 if m:
                     return self._thumb(int(m.group(1)), m.group(2))
+                if u.path == "/api/shares":
+                    from . import shares
+                    st = config.load()
+                    return self._json({"shares": shares.status(st["shared_roots"],
+                                                               st["drive_letters"]),
+                                       "manager": rt.is_manager})
                 if u.path == "/api/workers":
                     now = time.time()
                     ws = rt.queue.workers() if rt.queue else []
@@ -383,6 +389,29 @@ def make_handler(rt, port: int):
                                        f"{getattr(e, 'reason', None) or e}"}, 400)
                 client.save_pairing(host, port, res)
                 return self._json({"ok": True, "manager": res.get("manager")})
+            if p == "/api/shares/fix":
+                from . import shares
+                st = config.load()
+                root = str(body.get("root") or "")
+                if root not in st["shared_roots"]:
+                    return self._json({"error": "Not one of the shared folders."}, 400)
+                res = shares.connect(root, st["drive_letters"].get(root), prompt=True)
+                if rt.agent:
+                    rt.agent.recheck_shares()
+                return self._json(res)
+            if p == "/api/shares/share":
+                if not rt.is_manager:
+                    return self._json({"error": "Only the Manager PC shares folders."}, 409)
+                from . import shares
+                folder = str(body.get("folder") or "").strip()
+                name = str(body.get("name") or "").strip()
+                res = shares.share_folder(folder, name)
+                if res.get("ok"):
+                    st = config.load()
+                    if res["root"] not in st["shared_roots"]:
+                        st = config.save({"shared_roots": st["shared_roots"] + [res["root"]]})
+                        rt.settings_changed(st)
+                return self._json(res)
             if p == "/api/pick-file":
                 return self._pick(body)
             if p == "/api/show":

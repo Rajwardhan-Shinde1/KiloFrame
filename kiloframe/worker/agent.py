@@ -146,12 +146,18 @@ class WorkerAgent:
     def __init__(self, client_factory: Callable, settings_fn: Callable[[], dict],
                  caps_fn: Callable[[dict], WorkerCaps] | None = None,
                  renderer_override: Callable[[str], object] | None = None,
-                 energy_fn: Callable[[str, float], dict | None] | None = None):
+                 energy_fn: Callable[[str, float], dict | None] | None = None,
+                 ensure_fn: Callable[..., list] | None = None):
         self.client_factory = client_factory
         self.settings_fn = settings_fn
         self.caps_fn = caps_fn or default_caps
         self.renderer_for = renderer_override or renderers.get
         self.energy_fn = energy_fn or (lambda tag, since: None)  # Task 9: energy.collect
+        if ensure_fn is None:
+            from ..shares import ensure_roots as ensure_fn
+        self.ensure_fn = ensure_fn
+        self._roots_key = None
+        self.shares: list[dict] = []
         self._paused = False
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -187,6 +193,11 @@ class WorkerAgent:
         self._caps_at = 0.0  # tell the Manager at the next poll
         self._wake.set()
 
+    def recheck_shares(self) -> None:
+        """After a Fix: check the shared folders again and tell the Manager."""
+        self._roots_key = None
+        self._wake.set()
+
     def status(self) -> dict:
         with self._lock:
             t = self._task
@@ -219,6 +230,7 @@ class WorkerAgent:
             self._set("no-manager", "Not paired with a Manager")
             return self.RETRY_EVERY_S
         s = self.settings_fn()
+        self._ensure_shares(s)
         paused = self._paused or not s.get("render_enabled", True)
         caps = self._refresh_caps(client, s, paused)
         if paused:
@@ -230,6 +242,20 @@ class WorkerAgent:
             return self.POLL_EVERY_S
         self.run_task(client, task, caps, s)
         return 0.0  # ask again right away
+
+    def _ensure_shares(self, s: dict) -> None:
+        """On start and whenever the roots change (e.g. after pairing): connect any shared
+        folder this PC can't reach. Never shows a dialog; the Fix button in Settings does."""
+        roots, letters = list(s.get("shared_roots") or []), dict(s.get("drive_letters") or {})
+        key = (tuple(roots), tuple(sorted(letters.items())))
+        if key == self._roots_key:
+            return
+        self._roots_key = key
+        try:
+            self.shares = self.ensure_fn(roots, letters, prompt=False)
+        except Exception:  # noqa: BLE001
+            log.exception("shared-folder check failed")
+        self._caps = None  # report the new roots_ok with the next hello
 
     def _refresh_caps(self, client, s: dict, paused: bool) -> WorkerCaps:
         """hello on start, every 10 minutes, and when pause or the busy GPU flips."""
