@@ -72,6 +72,11 @@ def make_thumb(path: str) -> bytes | None:
     return None
 
 
+def task_tag(t: TaskSpec) -> str:
+    """Tag Kilowatcher books this render's watts under ([A-Za-z0-9_-]{1,64})."""
+    return str(int(t.task_id))
+
+
 class _Job:
     """A Windows Job object with kill-on-close: killing it ends the whole process tree."""
 
@@ -141,12 +146,12 @@ class WorkerAgent:
     def __init__(self, client_factory: Callable, settings_fn: Callable[[], dict],
                  caps_fn: Callable[[dict], WorkerCaps] | None = None,
                  renderer_override: Callable[[str], object] | None = None,
-                 energy_fn: Callable[[float, float], dict | None] | None = None):
+                 energy_fn: Callable[[str, float], dict | None] | None = None):
         self.client_factory = client_factory
         self.settings_fn = settings_fn
         self.caps_fn = caps_fn or default_caps
         self.renderer_for = renderer_override or renderers.get
-        self.energy_fn = energy_fn or (lambda start, end: None)  # Task 9: energy.collect
+        self.energy_fn = energy_fn or (lambda tag, since: None)  # Task 9: energy.collect
         self._paused = False
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -283,7 +288,7 @@ class WorkerAgent:
                 raise OSError
         except OSError:
             return self._refuse(client, t, f"Can't write to {folder}")
-        argv = renderer.command(t, install, f"{t.job_id}.{t.task_id}",
+        argv = renderer.command(t, install, task_tag(t),
                                 never_run_scripts=bool(s.get("never_run_scene_scripts")))
         return self._execute(client, t, renderer, argv)
 
@@ -390,7 +395,7 @@ class WorkerAgent:
         if rc == 0 and n_saved >= expected:
             energy = None
             try:
-                energy = self.energy_fn(started, time.time())
+                energy = self.energy_fn(task_tag(t), started)
             except Exception:  # noqa: BLE001  (cost is optional; never fail a render for it)
                 log.info("energy lookup failed", exc_info=True)
             client.finish(t.task_id, energy)

@@ -162,3 +162,13 @@ def test_no_manager_state(tmp_path):
         assert wait_for(lambda: a.status()["state"] == "no-manager", timeout=5)
     finally:
         a.stop()
+
+
+def test_task_tag_and_energy_hook(farm):
+    from kiloframe.worker.agent import task_tag
+    seen = []
+    farm.agent.energy_fn = lambda tag, since: seen.append((tag, since)) or {"cpu_wh": 1.0}
+    jid = submit(farm, 1, 1, 1)
+    t, result = run_once(farm)
+    assert result == "done" and seen[0][0] == task_tag(t) == str(t.task_id)
+    assert farm.svc.queue.job(jid)["tasks"][0]["energy"] == {"cpu_wh": 1.0}
