@@ -140,9 +140,26 @@ def test_share_offer_never_a_whole_drive(tmp_path):
     assert ui_server.share_offer(r"C:\x.blend", r"C:\f_####") is None
 
 
-def test_own_share_not_in_farm_offers_add(monkeypatch):
+def test_network_file_not_in_farm_offers_add():
     from kiloframe import ui_server
-    monkeypatch.setattr(ui_server, "this_pc_names", lambda: {"pc1"})
     assert ui_server.share_offer(r"\\PC1\Proj\x.blend", r"\\PC1\Proj\out\f") == \
         {"kind": "add", "root": r"\\PC1\Proj"}
-    assert ui_server.share_offer(r"\\NAS\Proj\x.blend", r"\\NAS\Proj\f") is None
+    assert ui_server.share_offer(r"\\192.168.1.240\e\Shared\x.blend", "") == \
+        {"kind": "add", "root": r"\\192.168.1.240\e"}
+    assert ui_server.share_offer(r"\\NAS", "") is None
+
+
+def test_network_file_problem_is_plain(rt):
+    from kiloframe import ui_server
+    res = ui_server.check_job({"scene": r"\\NAS\e\Shared\x.blend",
+                               "output": r"\\NAS\e\Shared\x_####",
+                               "frame_start": 1, "frame_end": 2, "chunk": 1}, [], [])
+    assert res["share_offer"] == {"kind": "add", "root": r"\\NAS\e"}
+    assert len(res["problems"]) == 1 and r"\\NAS\e" in res["problems"][0]
+
+
+def test_add_share_endpoint_checks_the_folder(rt):
+    assert call(rt, "POST", "/api/shares/add", {"root": r"C:\Windows"})[0] == 400
+    st, d = call(rt, "POST", "/api/shares/add", {"root": r"\\127.0.0.1\kiloframe-no-such-share"})
+    assert st == 200 and not d["ok"] and d["problem"]
+    assert config.load()["shared_roots"] == [str(rt.root)]

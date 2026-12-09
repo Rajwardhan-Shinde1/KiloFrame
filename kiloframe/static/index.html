@@ -305,16 +305,16 @@ let OFFER=null;
 async function offerShare(btn){
   btn.setAttribute('disabled','');btn.textContent='Sharing…';toast('Windows will ask for permission…');
   try{const r=await api('/api/shares/share',{folder:OFFER.folder,name:OFFER.name});
-    if(r.ok){toast('Shared as '+r.root);return submitJob()}toast(r.problem,true)}catch(e){toast(e.message,true)}
+    if(r.ok){toast('Shared as '+r.root);return submitJob(undefined,false)}toast(r.problem,true)}catch(e){toast(e.message,true)}
   btn.removeAttribute('disabled');btn.textContent='Share “'+OFFER.name+'” with the farm';
 }
 async function offerAdd(btn){
   btn.setAttribute('disabled','');
   try{const r=await api('/api/shares/add',{root:OFFER.root});
-    if(r.ok){toast('Added '+r.root);return submitJob()}toast(r.problem,true)}catch(e){toast(e.message,true)}
+    if(r.ok){toast('Added '+r.root);return submitJob(undefined,false)}toast(r.problem,true)}catch(e){toast(e.message,true)}
   btn.removeAttribute('disabled');
 }
-async function submitJob(version){
+async function submitJob(version,auto=true){
   const n=id=>$('#'+id).value===''?null:Number($('#'+id).value);
   const opts={allow_scripts:$('#jScripts').checked};
   if(n('jSamples'))opts.samples=n('jSamples'); if(n('jRes'))opts.resolution_percent=n('jRes');
@@ -326,6 +326,11 @@ async function submitJob(version){
     const r=await api('/api/jobs',body);
     if(r.job_id){toast('Job queued');go('job',r.job_id);return}
     OFFER=r.share_offer;
+    if(OFFER&&OFFER.kind==='add'&&auto){  // a file on a network drive: use that drive for the farm
+      try{const a=await api('/api/shares/add',{root:OFFER.root});
+        if(a.ok){toast('Added '+a.root+' as a shared folder');return submitJob(version,false)}
+        r.problems.push(a.problem)}catch(e){r.problems.push(e.message)}
+    }
     $('#jMsg').innerHTML=`<div class="warn"><b>Before this can render:</b><ul>${r.problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>
       ${r.suggest_version?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="submitJob('${esc(r.suggest_version)}')">Render with Blender ${esc(r.suggest_version)}</button></div>`:''}
       ${OFFER&&OFFER.kind==='share'?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="offerShare(this)">Share “${esc(OFFER.name)}” with the farm</button><span class="muted" style="font-size:12px">Windows asks for permission once. Only your Windows account gets access.</span></div>`:''}

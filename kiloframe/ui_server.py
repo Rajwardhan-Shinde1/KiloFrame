@@ -110,10 +110,10 @@ def share_offer(scene: str, output: str) -> dict | None:
     """What one click could fix when the scene isn't in the farm's shared folders.
 
     A file on this PC's own drive -> share its project folder (never a whole drive).
-    A folder this PC already shares -> just add that share to the farm."""
+    A file on a network share (a NAS, another PC, this PC's own share) -> add that share."""
     if scene.startswith("\\\\"):
         parts = scene.split("\\")
-        if len(parts) > 4 and parts[2].lower() in this_pc_names():
+        if len(parts) > 4 and parts[2] and parts[3]:
             return {"kind": "add", "root": "\\\\" + parts[2] + "\\" + parts[3]}
         return None
     if not re.match(r"^[A-Za-z]:\\", scene):
@@ -166,8 +166,7 @@ def check_job(body: dict, roots: list[str], all_caps: list[WorkerCaps]) -> dict:
                         f"it. Make it a shared folder (button below) so every PC can.")
         out_ok = out_ok or inside_roots(out_dir, [offer["folder"]])
     elif offer:
-        problems.append(f"{offer['root']} is shared from this PC but isn't one of the farm's "
-                        f"shared folders yet.")
+        problems.append(f"{offer['root']} isn't one of the farm's shared folders yet.")
         out_ok = out_ok or inside_roots(out_dir, [offer["root"]])
     elif not scene_ok and roots:
         problems.append("The scene must be inside a shared folder (" + ", ".join(roots) +
@@ -482,21 +481,25 @@ def make_handler(rt, port: int):
                         rt.settings_changed(st)
                 return self._json(res)
             if p == "/api/shares/add":
-                # a folder this PC already shares: make it one of the farm's shared folders
+                # a network share the user picked a file from: make it a farm shared folder
                 if not rt.is_manager:
                     return self._json({"error": "Only the Manager PC changes shared folders."}, 409)
-                from .paths import check_access
+                from .paths import check_access, mapped_drives, mapped_letter
                 root = str(body.get("root") or "").strip().rstrip("\\")
                 parts = root.split("\\")
-                if not (root.startswith("\\\\") and len(parts) == 4
-                        and parts[2].lower() in this_pc_names()):
-                    return self._json({"error": "That isn't a folder this PC shares."}, 400)
+                if not (root.startswith("\\\\") and len(parts) == 4 and parts[2] and parts[3]):
+                    return self._json({"error": "Use a network folder like \\\\server\\share."}, 400)
                 a = check_access(root)
                 if not (a["read"] and a["write"]):
-                    return self._json({"ok": False, "problem": "This PC can't write to " + root})
+                    return self._json({"ok": False, "problem": f"This PC can't save files in {root}."})
                 st = config.load()
                 if root not in st["shared_roots"]:
-                    st = config.save({"shared_roots": st["shared_roots"] + [root]})
+                    letters = dict(st["drive_letters"])
+                    letter = mapped_letter(root, mapped_drives())  # keep this PC's letter, e.g. Z:
+                    if letter and letter not in letters.values():
+                        letters[root] = letter
+                    st = config.save({"shared_roots": st["shared_roots"] + [root],
+                                      "drive_letters": letters})
                     rt.settings_changed(st)
                 return self._json({"ok": True, "root": root})
             if p == "/api/pick-file":

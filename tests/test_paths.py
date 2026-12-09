@@ -58,3 +58,9 @@ def test_local_share_maps_to_unc_longest_first():
 def test_to_unc_uses_this_pcs_shares(monkeypatch):
     monkeypatch.setattr(paths, "local_shares", lambda: SHARES)
     assert paths.to_unc(r"D:\Panthera Onca\a.blend") == r"\\PC1\Panthera Onca\a.blend"
+
+
+def test_mapped_letter():
+    conns = {"Z:": r"\\192.168.1.240\e", "S:": r"\\192.168.1.240\f"}
+    assert paths.mapped_letter(r"\\192.168.1.240\E", conns) == "Z:"
+    assert paths.mapped_letter(r"\\nas\x", conns) is None

@@ -39,6 +39,28 @@ def local_shares() -> list[tuple[str, str]]:
             return out
 
 
+def mapped_drives() -> dict[str, str]:
+    """This PC's mapped network drives: {"Z:": "\\\\server\\share"}."""
+    import string
+
+    import win32wnet
+    out = {}
+    for c in string.ascii_uppercase:
+        try:
+            out[c + ":"] = win32wnet.WNetGetConnection(c + ":")
+        except Exception:  # noqa: BLE001  (not a mapped drive)
+            pass
+    return out
+
+
+def mapped_letter(root: str, conns: dict[str, str]) -> str | None:
+    r = _norm(root)
+    for letter, unc in sorted(conns.items()):
+        if _norm(unc) == r:
+            return letter
+    return None
+
+
 def via_local_share(path: str, shares: list[tuple[str, str]]) -> str | None:
     """D:\\Proj\\a.blend -> \\\\THIS-PC\\Proj\\a.blend when D:\\Proj is shared (longest match)."""
     if not path or path.startswith("\\\\"):

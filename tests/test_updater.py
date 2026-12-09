@@ -184,6 +184,7 @@ def test_release_tool_writes_both_files(tmp_path, monkeypatch):
     key.write_bytes(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                     serialization.NoEncryption()))
     monkeypatch.setattr(rel, "KEY_FILE", key)
+    monkeypatch.setattr(rel, "exe_version", lambda exe: "9.9.9")
     exe = tmp_path / "Kiloframe.exe"
     exe.write_bytes(b"MZ build")
     out = tmp_path / "out"
@@ -283,3 +284,24 @@ def test_update_all_tells_each_pc_once(lan):
     assert c.update_requested
     c.next_task()
     assert not c.update_requested
+
+
+def test_release_tool_refuses_stale_exe(tmp_path, monkeypatch):
+    import importlib.util
+    import sys
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "release_tool", Path(__file__).resolve().parent.parent / "tools" / "release.py")
+    rel = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rel)
+    key = tmp_path / "key.pem"
+    key.write_bytes(b"x")
+    monkeypatch.setattr(rel, "KEY_FILE", key)
+    monkeypatch.setattr(rel, "exe_version", lambda exe: "0.1.0")
+    exe = tmp_path / "Kiloframe.exe"
+    exe.write_bytes(b"MZ old build")
+    monkeypatch.setattr(sys, "argv", ["release.py", "sign", "--exe", str(exe), "--version",
+                                      "0.1.2", "--out", str(tmp_path / "out")])
+    with pytest.raises(SystemExit) as e:
+        rel.main()
+    assert "0.1.0" in str(e.value) and not (tmp_path / "out").exists()
