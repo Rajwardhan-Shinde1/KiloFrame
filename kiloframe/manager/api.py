@@ -118,6 +118,12 @@ class _Handler(BaseHTTPRequestHandler):
             return self._refuse_auth()
         if route in ("update/manifest", "update/exe"):
             return self._send(404, {"error": "no update available"})  # Task 12
+        if route == "jobs":  # read-only queue view for worker-only PCs
+            return self._send(200, {"jobs": self.svc.queue.jobs(), "manager": self.svc.name})
+        m = re.match(r"^jobs/(\d+)$", route)
+        if m:
+            j = self.svc.queue.job(int(m.group(1)))
+            return self._send(200, {"job": j}) if j else self._send(404, {"error": "no such job"})
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):

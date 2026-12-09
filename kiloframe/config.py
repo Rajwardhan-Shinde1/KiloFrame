@@ -12,6 +12,7 @@ APP_NAME = "Kiloframe"
 HOST = "127.0.0.1"
 UI_PORT = int(os.environ.get("KILOFRAME_UI_PORT", "8789"))    # local window UI, 127.0.0.1 only
 LAN_PORT = int(os.environ.get("KILOFRAME_LAN_PORT", "8790"))  # Manager API (TCP) + discovery (UDP)
+LAN_HOST = os.environ.get("KILOFRAME_LAN_HOST", "0.0.0.0")       # 127.0.0.1 for dev runs (no firewall prompt)
 KILOWATCHER_PORT = 8787                                       # Kilowatcher's local UI/API
 
 

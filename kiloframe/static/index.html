@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiloframe</title>
+<link rel="icon" href="/favicon.ico">
+<script>/* apply the saved theme before first paint */
+(function(){var t='system';try{t=localStorage.getItem('kf-theme')||t}catch(e){}
+document.documentElement.dataset.theme=(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))?'dark':'light'})()</script>
+<style>
+/* Theme tokens shared with Kilowatcher and the Zenith BPT dashboard */
+:root{
+  color-scheme:light;
+  --page:#f4f5f7;--surface:#ffffff;--surface-2:#f9fafb;--ring:rgba(11,11,11,.09);
+  --ink:#191919;--ink-2:#666666;--ink-3:#8a8a8a;--grid:#e7e7e7;--axis:#c2c2c2;
+  --s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;
+  --good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--good-ink:#006c10;
+  --accent:#6a4ce2;--accent-2:#257de0;
+  --shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.05);
+  --done:var(--s3);--run:var(--s1);--fail:var(--crit);--queued:var(--grid);--cancel:var(--ink-3);
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --page:#0b0b0d;--surface:#151518;--surface-2:#1b1b1f;--ring:rgba(255,255,255,.08);
+  --ink:#efefef;--ink-2:#9c9c9c;--ink-3:#747474;--grid:#2a2a2e;--axis:#474747;
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;
+  --good-ink:#53c556;--accent:#9887ef;--accent-2:#338ced;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--page);color:var(--ink);
+  font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow:hidden}
+.app{display:grid;grid-template-columns:224px 1fr;height:100vh}
+nav{background:var(--surface);box-shadow:inset -1px 0 0 var(--ring);display:flex;flex-direction:column;padding:18px 12px}
+.brand{display:flex;gap:12px;align-items:center;padding:0 6px 18px}
+.brand img{width:38px;height:38px;border-radius:10px}
+.brand b{font-size:18px;font-weight:650;letter-spacing:-.01em}
+.brand small{display:block;color:var(--ink-2);font-size:12px}
+nav button{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;
+  color:var(--ink-2);margin:2px 0;font-weight:500}
+nav button:hover{background:var(--surface-2);color:var(--ink)}
+nav button.on{background:var(--surface-2);color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1px var(--ring),inset 3px 0 0 var(--accent)}
+nav button svg{width:17px;height:17px;flex:none}
+nav .grow{flex:1}
+.me{margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--ring);font-size:12px;color:var(--ink-2)}
+.me b{color:var(--ink);font-weight:600;display:flex;align-items:center;gap:7px}
+.zenith{height:30px;margin:0 0 10px;background:var(--ink);opacity:.85;
+  -webkit-mask:url(/zenith-logo.png) left center/contain no-repeat;mask:url(/zenith-logo.png) left center/contain no-repeat}
+nav .foot{color:var(--ink-3);font-size:12px;padding:10px 6px 0;box-shadow:0 -1px 0 var(--ring)}
+main{overflow:auto;padding:20px 24px 40px}
+h1{font-size:20px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+.sub{color:var(--ink-2);margin:0 0 16px;font-size:13px}
+.head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}.head .r{margin-left:auto;display:flex;gap:8px}
+.grid{display:grid;gap:14px}
+.cards{grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+.card,.panel{background:var(--surface);border-radius:14px;box-shadow:var(--shadow),inset 0 0 0 1px var(--ring);padding:16px 18px;min-width:0}
+.card .k{color:var(--ink-2);font-size:12px;font-weight:500}
+.card .v{font-size:24px;font-weight:650;letter-spacing:-.02em;margin:4px 0 2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.card .s{color:var(--ink-2);font-size:12px;font-variant-numeric:tabular-nums}
+.panel{margin-top:14px}
+.panel h2{font-size:13px;margin:0 0 12px;font-weight:600;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.panel h2 .r{margin-left:auto;font-weight:400;color:var(--ink-2);font-size:12px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
+th,td{text-align:left;padding:8px 8px;border-bottom:1px solid var(--grid);vertical-align:middle}
+th{color:var(--ink-2);font-weight:500;font-size:12px}
+td.n,th.n{text-align:right;white-space:nowrap}
+tbody tr.click{cursor:pointer}
+tr:hover td{background:var(--surface-2)}
+.bar{height:6px;background:var(--grid);border-radius:99px;overflow:hidden;min-width:80px}
+.bar>span{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent-2))}
+label{display:block;color:var(--ink-2);font-size:12px;margin:12px 0 4px}
+input,select,textarea{background:var(--surface-2);border:0;box-shadow:inset 0 0 0 1px var(--ring);color:var(--ink);border-radius:7px;padding:7px 9px;
+  font:inherit;font-variant-numeric:tabular-nums;width:100%}
+input[type=checkbox],input[type=radio]{width:auto;margin-right:6px;accent-color:var(--accent)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--s1);outline-offset:0}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 16px}
+.pick{display:flex;gap:8px}.pick input{flex:1}
+.btn{all:unset;cursor:pointer;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;font-weight:600;padding:8px 16px;border-radius:9px;white-space:nowrap}
+.btn:hover{filter:brightness(1.07)}
+.btn.ghost{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1px var(--ring)}
+.btn.ghost:hover{background:var(--surface-2);filter:none}
+.btn.sm{padding:4px 10px;font-size:12px}
+.btn.danger{background:var(--surface);color:var(--crit);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--crit) 40%,transparent)}
+.btn[disabled]{opacity:.5;pointer-events:none}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.note{color:var(--ink-2);font-size:12px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--ring);border-radius:10px;padding:9px 12px;margin-top:12px}
+.warn{color:var(--ink);background:color-mix(in srgb,var(--warn) 14%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--warn) 45%,transparent);border-radius:10px;padding:9px 12px;font-size:12.5px;margin-top:12px}
+.warn ul{margin:4px 0 0;padding-left:18px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:2px 9px;border-radius:999px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--ring);color:var(--ink-2);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--ink-3);flex:none}
+.st-done .dot,.dot.done,.dot.idle{background:var(--done)}
+.st-running .dot,.dot.running,.dot.rendering{background:var(--run);box-shadow:0 0 0 3px color-mix(in srgb,var(--run) 22%,transparent)}
+.st-failed .dot,.dot.failed,.dot.offline{background:var(--fail)}
+.st-paused .dot,.dot.paused,.dot.no-manager{background:var(--warn)}
+.st-queued .dot,.dot.queued{background:var(--axis)}
+.strip{display:flex;flex-wrap:wrap;gap:2px}
+.strip i{width:12px;height:18px;border-radius:3px;background:var(--queued);cursor:pointer}
+.strip i.done{background:var(--done)}.strip i.running{background:var(--run)}.strip i.failed{background:var(--fail)}.strip i.cancelled{background:var(--cancel)}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--ink-2);font-weight:400}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:0}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.thumbs figure{margin:0;background:var(--surface-2);border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--ring)}
+.thumbs img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover;background:var(--grid)}
+.thumbs figcaption{font-size:11.5px;color:var(--ink-2);padding:4px 8px;font-variant-numeric:tabular-nums}
+pre.log{margin:0;max-height:300px;overflow:auto;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--ring);border-radius:10px;padding:10px 12px;
+  font:12px/1.5 "Cascadia Mono",Consolas,monospace;color:var(--ink-2);white-space:pre-wrap;word-break:break-all}
+.cols2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
+@media (max-width:1100px){.cols2{grid-template-columns:minmax(0,1fr)}}
+.wcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.wcard h3{margin:0;font-size:15px;font-weight:650;display:flex;align-items:center;gap:8px}
+.wcard .meta{color:var(--ink-2);font-size:12.5px;margin-top:6px;line-height:1.6}
+.wcard .meta b{color:var(--ink);font-weight:500}
+.empty{text-align:center;color:var(--ink-2);padding:40px 20px}
+.empty img{width:56px;height:56px;border-radius:14px;opacity:.9;margin-bottom:10px}
+.code{font:600 30px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.12em;color:var(--ink);background:var(--surface-2);
+  box-shadow:inset 0 0 0 1px var(--ring);border-radius:12px;padding:14px 18px;display:inline-block}
+code{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px}
+.hide{display:none!important}
+.muted{color:var(--ink-2)}
+.toast{position:fixed;right:20px;bottom:20px;background:var(--surface);color:var(--good-ink);box-shadow:var(--shadow),inset 0 0 0 1px var(--ring);
+  padding:8px 14px;border-radius:9px;font-weight:600;opacity:0;transition:opacity .3s;pointer-events:none}
+.toast.bad{color:var(--crit)}
+/* first run */
+.wl{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:24px;
+  background:color-mix(in srgb,var(--page) 55%,transparent);backdrop-filter:blur(10px)}
+.wl .box{width:min(640px,100%);background:var(--surface);border-radius:20px;overflow:hidden;
+  box-shadow:0 30px 80px rgba(0,0,0,.25),inset 0 0 0 1px var(--ring)}
+.wl .hero{padding:26px 30px 22px;color:#fff;background:
+  radial-gradient(120% 140% at 0% 0%,#6a4ce2 0%,transparent 60%),
+  radial-gradient(120% 140% at 100% 0%,#257de0 0%,transparent 60%),
+  radial-gradient(120% 120% at 100% 100%,#f47230 0%,transparent 55%),#141420;display:flex;gap:16px;align-items:center}
+.wl .hero img{width:56px;height:56px;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.wl .hero h3{margin:0;font-size:21px;font-weight:650;letter-spacing:-.01em}
+.wl .hero p{margin:2px 0 0;opacity:.85;font-size:13px}
+.wl .body{padding:18px 30px 8px}
+.wl .foot{display:flex;gap:10px;justify-content:flex-end;padding:14px 30px 22px}
+.choices{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.choices.apps{grid-template-columns:repeat(5,1fr)}
+.choice{all:unset;cursor:pointer;border-radius:12px;padding:12px;box-shadow:inset 0 0 0 1px var(--ring);background:var(--surface-2);font-size:12.5px;color:var(--ink-2)}
+.choice b{display:block;color:var(--ink);font-size:13.5px;margin-bottom:2px}
+.choice.on{box-shadow:inset 0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--surface))}
+.choice.off{opacity:.45;cursor:not-allowed}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav>
+    <div class="brand"><img src="/logo.png" alt=""><div><b>Kiloframe</b><small>Render farm</small></div></div>
+    <button data-page="queue" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="4" rx="1.5"/><rect x="3" y="10" width="18" height="4" rx="1.5"/><rect x="3" y="16" width="18" height="4" rx="1.5"/></svg>Queue</button>
+    <button data-page="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>New job</button>
+    <button data-page="workers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>PCs</button>
+    <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+    <div class="grow"></div>
+    <div class="me" id="me"></div>
+    <div class="zenith" title="Zenith Avgcxr LLP"></div>
+    <div class="foot" id="foot"></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={state:null,page:'queue',job:null,logTask:null,settings:null};
+async function api(path,body){
+  const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({error:'bad answer'}));
+  if(!r.ok&&!d.problems) throw new Error(d.error||r.statusText);
+  return d;
+}
+function toast(msg,bad){const t=$('#toast');t.textContent=msg;t.className='toast'+(bad?' bad':'');t.style.opacity=1;clearTimeout(t._h);t._h=setTimeout(()=>t.style.opacity=0,2600)}
+const STATE_WORDS={queued:'Waiting',running:'Rendering',done:'Done',failed:'Failed',paused:'Paused',cancelled:'Cancelled',
+  idle:'Ready',rendering:'Rendering',offline:'Offline','no-manager':'No Manager',updating:'Updating'};
+const pill=s=>`<span class="pill st-${esc(s)}"><span class="dot ${esc(s)}"></span>${esc(STATE_WORDS[s]||s)}</span>`;
+function dur(s){if(s==null)return '—';s=Math.round(s);if(s<60)return s+' s';const m=Math.round(s/60);if(m<60)return m+' min';return Math.floor(m/60)+' h '+(m%60)+' min'}
+function ago(t){if(!t)return 'never';const s=Date.now()/1000-t;return s<10?'just now':s<90?Math.round(s)+' s ago':dur(s)+' ago'}
+function base(p){return String(p||'').split(/[\\/]/).pop()}
+function costText(c){if(!c||c.kwh==null)return '<span class="muted">not measured</span>';return `${c.kwh.toFixed(2)} kWh${c.cost!=null?' · '+esc(c.symbol||'')+c.cost.toFixed(2):''}`}
+
+/* ------------------------------------------------ navigation */
+document.querySelectorAll('nav button[data-page]').forEach(b=>b.onclick=()=>go(b.dataset.page));
+function go(page,arg){S.page=page;if(page==='job'){S.job=arg;S.logTask=null}
+  document.querySelectorAll('nav button[data-page]').forEach(b=>b.classList.toggle('on',b.dataset.page===(page==='job'?'queue':page)));
+  render(true)}
+
+async function refreshState(){
+  try{S.state=await api('/api/state')}catch(e){return}
+  const st=S.state,w=st.worker;
+  let me=`<b><span class="dot ${w?esc(w.state):'idle'}"></span>${esc(st.pc_name)}</b>`;
+  me+=`<div>${st.role==='both'?'Manager + renders':st.role==='manager'?'Manager':'Renders for '+esc(st.manager_host||'—')}</div>`;
+  if(w) me+=`<div>${w.state==='rendering'&&w.task?'Frames '+w.task.frames.join('–'):esc(STATE_WORDS[w.state]||w.state)}</div>`;
+  $('#me').innerHTML=me;
+  $('#foot').innerHTML=`Kiloframe ${esc(st.version)}<br>by Zenith Avgcxr LLP`;
+  if(!st.onboarded&&!$('.wl')) firstRun();
+}
+
+/* ------------------------------------------------ pages */
+async function render(first){
+  const m=$('#main');
+  try{
+    if(S.page==='queue') await pageQueue(m,first);
+    else if(S.page==='job') await pageJob(m,first);
+    else if(S.page==='new'){ if(first) await pageNew(m) }
+    else if(S.page==='workers') await pageWorkers(m);
+    else if(S.page==='settings'){ if(first) await pageSettings(m) }
+  }catch(e){ m.innerHTML=`<div class="warn">${esc(e.message)}</div>` }
+}
+
+async function pageQueue(m){
+  const {jobs}=await api('/api/jobs');
+  const active=jobs.filter(j=>['running','queued','paused'].includes(j.state));
+  const frames=active.reduce((a,j)=>a+j.frames_total-j.frames_done,0);
+  let h=`<div class="head"><div><h1>Queue</h1><p class="sub">Jobs on this farm, newest first.</p></div>
+    <div class="r"><button class="btn" onclick="go('new')">New job</button></div></div>
+    <div class="grid cards">
+      <div class="card"><div class="k">Active jobs</div><div class="v">${active.length}</div><div class="s">${jobs.filter(j=>j.state==='running').length} rendering now</div></div>
+      <div class="card"><div class="k">Frames left</div><div class="v">${frames}</div><div class="s">across active jobs</div></div>
+      <div class="card"><div class="k">Finished</div><div class="v">${jobs.filter(j=>j.state==='done').length}</div><div class="s">${jobs.filter(j=>j.state==='failed').length} failed</div></div>
+    </div>`;
+  if(!jobs.length){
+    h+=`<div class="panel empty"><img src="/logo.png" alt=""><div><b>No jobs yet</b></div>
+      <p>Pick a .blend file in a shared folder and Kiloframe splits it across your PCs.</p>
+      <button class="btn" onclick="go('new')">New job</button></div>`;
+  }else{
+    h+=`<div class="panel"><table><thead><tr><th>Job</th><th>State</th><th>Progress</th><th class="n">Frames</th><th class="n">Time left</th><th class="n">Energy</th><th class="n">Priority</th></tr></thead><tbody>`;
+    for(const j of jobs){
+      h+=`<tr class="click" onclick="go('job',${j.id})"><td><b>${esc(j.name)}</b><div class="muted" style="font-size:12px">${esc(base(j.scene))}${j.version?' · Blender '+esc(j.version):''}</div></td>
+        <td>${pill(j.state)}</td><td><div class="bar"><span style="width:${(j.progress*100).toFixed(1)}%"></span></div></td>
+        <td class="n">${j.frames_done} / ${j.frames_total}</td><td class="n">${j.eta_s!=null?dur(j.eta_s):'—'}</td>
+        <td class="n">${costText(j.cost)}</td><td class="n">${j.priority}</td></tr>`;
+    }
+    h+=`</tbody></table></div>`;
+  }
+  m.innerHTML=h;
+}
+
+async function pageJob(m,first){
+  const d=await api(`/api/jobs/${S.job}`+(S.logTask?`?task=${S.logTask}`:''));
+  const j=d.job, man=S.state&&S.state.manager;
+  const acts=man?`${j.state==='paused'?`<button class="btn ghost" onclick="jobAct('resume')">Resume</button>`:
+      ['running','queued'].includes(j.state)?`<button class="btn ghost" onclick="jobAct('pause')">Pause</button>`:''}
+    ${['running','queued','paused'].includes(j.state)?`<button class="btn danger" onclick="jobAct('cancel')">Cancel</button>`:
+      `<button class="btn danger" onclick="jobAct('delete')">Remove</button>`}`:'';
+  const c=j.cost||{};
+  let h=`<div class="head"><div><h1><a href="#" onclick="go('queue');return false" class="muted" style="text-decoration:none">Queue</a> / ${esc(j.name)} ${pill(j.state)}</h1>
+      <p class="sub">${esc(j.scene)} → ${esc(j.output)}</p></div><div class="r">${acts}</div></div>
+    <div class="grid cards">
+      <div class="card"><div class="k">Progress</div><div class="v">${Math.round(j.progress*100)}%</div><div class="s">${j.frames_done} of ${j.frames_total} frames</div></div>
+      <div class="card"><div class="k">Time left</div><div class="v">${j.eta_s!=null?dur(j.eta_s):'—'}</div><div class="s">${j.running} PC${j.running===1?'':'s'} rendering</div></div>
+      <div class="card"><div class="k">Settings</div><div class="v" style="font-size:18px">${esc((j.device||'auto').toUpperCase())}</div><div class="s">Blender ${esc(j.version||'—')} · priority ${j.priority}</div></div>
+      <div class="card"><div class="k">Electricity</div><div class="v" style="font-size:18px">${c.kwh!=null?c.kwh.toFixed(2)+' kWh':'Not measured'}</div>
+        <div class="s">${c.kwh!=null?(c.per_frame_kwh!=null?(c.per_frame_kwh*1000).toFixed(0)+' Wh per frame':''):'Needs Kilowatcher on each PC'}</div></div>
+    </div>
+    <div class="panel"><h2>Frames <span class="legend"><span><i style="background:var(--done)"></i>Done</span><span><i style="background:var(--run)"></i>Rendering</span><span><i style="background:var(--fail)"></i>Failed</span><span><i style="background:var(--queued)"></i>Waiting</span></span>
+      <span class="r">click a frame to see its log</span></h2>
+      <div class="strip">${d.strip.map(f=>`<i class="${f.state}" title="Frame ${f.frame} · ${esc(STATE_WORDS[f.state]||f.state)}" onclick="S.logTask=${f.task};render()"></i>`).join('')}</div></div>
+    <div class="cols2"><div class="panel"><h2>Tasks</h2><table><thead><tr><th>Frames</th><th>State</th><th>PC</th><th class="n">Tries</th><th>Problem</th><th></th></tr></thead><tbody>
+      ${j.tasks.map(t=>`<tr class="click" onclick="S.logTask=${t.id};render()" ${t.id===d.log_task?'style="background:var(--surface-2)"':''}>
+        <td>${t.frames[0]}–${t.frames[1]}</td><td>${pill(t.state)}</td><td>${esc(workerName(t.worker))}</td><td class="n">${t.attempts}</td>
+        <td class="muted" style="font-size:12px">${esc(t.last_error||'')}${t.oom?' (out of memory)':''}</td>
+        <td class="n">${man&&['failed','cancelled'].includes(t.state)?`<button class="btn ghost sm" onclick="event.stopPropagation();requeue(${t.id})">Try again</button>`:''}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="panel"><h2>Log <span class="r">${d.log_task?'task '+d.log_task:''}</span></h2><pre class="log" id="log">${d.log.length?esc(d.log.join('\n')):'No log lines yet.'}</pre></div></div>
+    <div class="panel"><h2>Frames rendered <span class="r">${d.thumbs.length} preview${d.thumbs.length===1?'':'s'}</span></h2>
+      ${d.thumbs.length?`<div class="thumbs">${d.thumbs.map(t=>`<figure>${t.url?`<img src="${esc(t.url)}" loading="lazy" alt="">`:'<img alt="">'}<figcaption>Frame ${t.frame}</figcaption></figure>`).join('')}</div>`
+        :'<p class="muted" style="margin:0">Previews appear here as frames finish.</p>'}</div>`;
+  const lg=$('#log'), atEnd=!lg||lg.scrollTop+lg.clientHeight>=lg.scrollHeight-8;
+  m.innerHTML=h;
+  const nl=$('#log'); if(nl&&(first||atEnd)) nl.scrollTop=nl.scrollHeight;
+}
+let WORKERS={};
+function workerName(id){return id?(WORKERS[id]||id.slice(0,8)):'—'}
+async function jobAct(a){
+  if((a==='cancel'||a==='delete')&&!confirm(a==='cancel'?'Cancel this job? Running renders stop.':'Remove this job from the list? Rendered frames stay on the share.'))return;
+  try{await api(`/api/jobs/${S.job}/${a}`,{});toast(a==='delete'?'Job removed':'Done');if(a==='delete')go('queue');else render()}catch(e){toast(e.message,true)}
+}
+async function requeue(id){try{await api(`/api/tasks/${id}/requeue`,{});toast('Queued again');render()}catch(e){toast(e.message,true)}}
+
+async function pageNew(m){
+  if(S.state&&!S.state.manager){m.innerHTML=`<h1>New job</h1><div class="note">Jobs are started on the Manager PC (${esc(S.state.manager_host||'not paired')}). This PC renders for it.</div>`;return}
+  const st=await api('/api/settings'), roots=st.settings.shared_roots;
+  m.innerHTML=`<h1>New job</h1><p class="sub">The file and the output folder must be in a shared folder: ${roots.map(esc).join(', ')}.</p>
+  <div class="panel"><div class="form">
+    <div style="grid-column:1/-1"><label>Blender file</label><div class="pick"><input id="jScene" placeholder="\\\\192.168.1.240\\e\\Project\\shot.blend"><button class="btn ghost" onclick="pick('jScene','file')">Browse…</button></div></div>
+    <div style="grid-column:1/-1"><label>Save frames to <span class="muted">(#### becomes the frame number)</span></label><div class="pick"><input id="jOut" placeholder="\\\\192.168.1.240\\e\\Project\\render\\frame_####"><button class="btn ghost" onclick="pick('jOut','folder')">Browse…</button></div></div>
+    <div><label>Name</label><input id="jName" placeholder="from the file name"></div>
+    <div><label>First frame</label><input id="jStart" type="number" value="1"></div>
+    <div><label>Last frame</label><input id="jEnd" type="number" value="250"></div>
+    <div><label>Frames per task</label><input id="jChunk" type="number" value="5" min="1"></div>
+    <div><label>Device</label><select id="jDev"><option value="auto">Auto (GPU where free)</option><option value="gpu">GPU only</option><option value="cpu">CPU only</option></select></div>
+    <div><label>Priority</label><input id="jPri" type="number" value="50" min="0" max="100"></div>
+    <div><label>Samples <span class="muted">(blank: from file)</span></label><input id="jSamples" type="number" min="1"></div>
+    <div><label>Resolution %</label><input id="jRes" type="number" min="1" max="100" placeholder="from file"></div>
+  </div>
+  <label style="margin-top:14px"><input type="checkbox" id="jScripts" checked>Allow the file's own scripts (drivers, rigs)</label>
+  <div id="jMsg"></div>
+  <div class="row" style="margin-top:14px"><button class="btn" id="jGo" onclick="submitJob()">Start rendering</button><span class="muted" style="font-size:12px">Kiloframe checks the Blender version and which PCs can take it first.</span></div></div>`;
+  const sc=$('#jScene'), out=$('#jOut');
+  sc.addEventListener('change',()=>{if(!out.value&&sc.value){const p=sc.value.replace(/[^\\/]+$/,'');out.value=p+'render\\'+base(sc.value).replace(/\.blend$/i,'')+'_####'}});
+}
+async function pick(id,kind){try{const r=await api('/api/pick-file',{kind});if(r.path){const el=$('#'+id);el.value=kind==='folder'&&id==='jOut'?r.path.replace(/\\?$/,'\\')+'frame_####':r.path;el.dispatchEvent(new Event('change'))}}catch(e){toast(e.message,true)}}
+async function submitJob(version){
+  const n=id=>$('#'+id).value===''?null:Number($('#'+id).value);
+  const opts={allow_scripts:$('#jScripts').checked};
+  if(n('jSamples'))opts.samples=n('jSamples'); if(n('jRes'))opts.resolution_percent=n('jRes');
+  const body={renderer:'blender',scene:$('#jScene').value,output:$('#jOut').value,name:$('#jName').value,
+    frame_start:n('jStart'),frame_end:n('jEnd'),chunk:n('jChunk'),device:$('#jDev').value,priority:n('jPri'),options:opts};
+  if(version)body.version=version;
+  $('#jGo').setAttribute('disabled','');
+  try{
+    const r=await api('/api/jobs',body);
+    if(r.job_id){toast('Job queued');go('job',r.job_id);return}
+    $('#jMsg').innerHTML=`<div class="warn"><b>Before this can render:</b><ul>${r.problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>
+      ${r.suggest_version?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="submitJob('${esc(r.suggest_version)}')">Render with Blender ${esc(r.suggest_version)}</button></div>`:''}</div>`;
+  }catch(e){toast(e.message,true)}
+  finally{$('#jGo')&&$('#jGo').removeAttribute('disabled')}
+}
+
+async function pageWorkers(m){
+  const d=await api('/api/workers');
+  if(!d.manager){m.innerHTML=`<h1>PCs</h1><div class="note">The list of PCs is on the Manager PC. This PC renders for ${esc(S.state&&S.state.manager_host||'—')}.</div>`;return}
+  d.workers.forEach(w=>WORKERS[w.id]=w.name);
+  const online=d.workers.filter(w=>w.state!=='offline').length;
+  let h=`<div class="head"><div><h1>PCs</h1><p class="sub">${online} of ${d.workers.length} online. A PC joins with the code from Settings → Add a PC.</p></div>
+    <div class="r"><button class="btn ghost" onclick="go('settings');setTimeout(newCode,50)">Add a PC</button><button class="btn ghost" disabled title="Comes with farm updates">Update all PCs</button></div></div>`;
+  if(!d.workers.length) h+=`<div class="panel empty"><b>No PCs yet</b><p>Install Kiloframe on another PC and enter the pairing code from Settings.</p></div>`;
+  h+=`<div class="wcards">`;
+  for(const w of d.workers){
+    const roots=Object.entries(w.roots_ok);
+    h+=`<div class="card wcard"><h3>${esc(w.name)} ${pill(w.state)}</h3><div class="meta">
+      <div><b>${w.apps.length?esc(w.apps.join(' · ')):'No render apps found'}</b></div>
+      <div>${esc(w.gpus.join(', ')||'No GPU')}${w.gpu_busy?' <span class="pill">GPU busy – CPU tasks only</span>':''}</div>
+      <div>${esc(w.cpu||'CPU')}${w.threads?' · '+w.threads+' threads':''}${w.ram_gb?' · '+Math.round(w.ram_gb)+' GB':''}</div>
+      <div>Shared folders: ${roots.length?roots.map(([r,ok])=>`<span title="${esc(r)}">${ok?'✓':'✗'} ${esc(base(r)||r)}</span>`).join(' '):'—'}</div>
+      <div>Kiloframe ${esc(w.version||'—')} · seen ${ago(w.last_seen)}</div>
+      ${w.task?`<div>Rendering job ${w.task.job_id}</div>`:''}</div></div>`;
+  }
+  m.innerHTML=h+`</div>`;
+}
+
+async function pageSettings(m){
+  const d=await api('/api/settings'), s=d.settings, st=S.state||{};
+  S.settings=s;
+  m.innerHTML=`<h1>Settings</h1><p class="sub">Saved on this PC. Data folder: <code>${esc(d.data_dir)}</code></p>
+  <div class="cols2"><div>
+   <div class="panel"><h2>This PC</h2><div class="form">
+     <div><label>Name on the farm</label><input id="sName" value="${esc(s.pc_name)}"></div>
+     <div><label>Role</label><select id="sRole"><option value="both">Manager and render PC</option><option value="manager">Manager only</option><option value="worker">Render PC only</option></select></div>
+     <div><label>Device for renders here</label><select id="sDev"><option value="job">As the job says</option><option value="gpu">GPU</option><option value="cpu">CPU only</option></select></div>
+     <div><label>Look</label><select id="sTheme"><option value="system">Same as Windows</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+   </div>
+   <label><input type="checkbox" id="sRender" ${s.render_enabled?'checked':''}>Render on this PC</label>
+   <label><input type="checkbox" id="sNoScripts" ${s.never_run_scene_scripts?'checked':''}>Never run scripts inside .blend files here</label>
+   <label><input type="checkbox" id="sAuto" ${d.autostart?'checked':''}>Start with Windows</label>
+   <label><input type="checkbox" id="sUpd" ${s.auto_update?'checked':''}>Install updates automatically</label>
+   <label>Keep the GPU free while these apps run (one per line, e.g. <code>python.exe (train_bpt.py)</code>)</label>
+   <textarea id="sBusy" rows="3">${esc((s.gpu_busy_apps||[]).join('\n'))}</textarea>
+   </div>
+   <div class="panel"><h2>Shared folders</h2><p class="muted" style="margin:0 0 6px;font-size:12.5px">Scenes and outputs must be inside one of these, so every PC finds them.</p>
+     <textarea id="sRoots" rows="3">${esc((s.shared_roots||[]).join('\n'))}</textarea>
+     <div class="row" style="margin-top:12px"><button class="btn" onclick="saveSettings()">Save</button></div></div>
+  </div><div>
+   <div class="panel" id="pairPanel"></div>
+  </div></div>`;
+  $('#sRole').value=s.role;$('#sDev').value=s.device_override;$('#sTheme').value=s.theme||'system';
+  pairPanel();
+}
+function pairPanel(){
+  const st=S.state||{}, p=$('#pairPanel'); if(!p)return;
+  let h='';
+  if(st.manager){
+    const ips=(st.manager.ips||[]).join(', ')||'this PC';
+    h+=`<h2>Add a PC</h2><p class="muted" style="margin:0 0 10px;font-size:12.5px">On the other PC, open Kiloframe → Settings → Join a farm, pick <b>${esc(st.pc_name)}</b> and type this code. It works once, for 10 minutes.</p>
+      <div id="codeBox"><button class="btn" onclick="newCode()">Show a pairing code</button></div>
+      <p class="muted" style="font-size:12px">This Manager: ${esc(ips)} · port ${esc(st.manager.port||'—')}${st.manager.error?`<br><span style="color:var(--crit)">${esc(st.manager.error)}</span>`:''}</p>`;
+  }
+  if(st.role!=='manager'){
+    h+=`<h2 style="margin-top:${st.manager?'18px':'0'}">Join a farm</h2>
+      <p class="muted" style="margin:0 0 8px;font-size:12.5px">${st.paired?'This PC renders for <b>'+esc(st.manager_host)+'</b>. Join another Manager to switch.':'Find the Manager PC on your network, then type the code it shows.'}</p>
+      <div class="row"><button class="btn ghost" onclick="findManagers()">Find Managers</button><span id="found" class="muted" style="font-size:12px"></span></div>
+      <div class="form"><div><label>Manager address</label><input id="pHost" placeholder="192.168.1.20"></div><div><label>Code</label><input id="pCode" placeholder="ABCD2345" style="text-transform:uppercase"></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn" onclick="join()">Join</button></div>`;
+  }
+  p.innerHTML=h;
+}
+async function newCode(){try{const r=await api('/api/pair/code',{});const b=$('#codeBox');if(b)b.innerHTML=`<span class="code">${esc(r.code.slice(0,4))} ${esc(r.code.slice(4))}</span> <button class="btn ghost sm" onclick="newCode()">New code</button>`}catch(e){toast(e.message,true)}}
+async function findManagers(){$('#found').textContent='Looking…';try{const r=await api('/api/pair/discover',{});
+  $('#found').innerHTML=r.found.length?r.found.map(f=>`<button class="btn ghost sm" onclick="$('#pHost').value='${esc(f.host)}'">${esc(f.name)} (${esc(f.host)})</button>`).join(' '):'None found. Type the address instead.'}catch(e){$('#found').textContent=e.message}}
+async function join(){try{const r=await api('/api/pair/join',{host:$('#pHost').value,code:$('#pCode').value});toast('Joined '+(r.manager||'the farm'));await refreshState();pairPanel()}catch(e){toast(e.message,true)}}
+async function saveSettings(){
+  const lines=id=>$('#'+id).value.split('\n').map(x=>x.trim()).filter(Boolean);
+  const body={pc_name:$('#sName').value.trim(),role:$('#sRole').value,device_override:$('#sDev').value,theme:$('#sTheme').value,
+    render_enabled:$('#sRender').checked,never_run_scene_scripts:$('#sNoScripts').checked,auto_update:$('#sUpd').checked,
+    gpu_busy_apps:lines('sBusy'),shared_roots:lines('sRoots')};
+  try{const r=await api('/api/settings',body);await api('/api/autostart',{on:$('#sAuto').checked});
+    applyTheme(body.theme);toast(r.restart?'Saved. Restart Kiloframe to change its role.':'Saved');refreshState()}catch(e){toast(e.message,true)}
+}
+function applyTheme(t){try{localStorage.setItem('kf-theme',t)}catch(e){}
+  document.documentElement.dataset.theme=(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches))?'dark':'light'}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>applyTheme(localStorage.getItem('kf-theme')||'system'));
+
+/* ------------------------------------------------ first run */
+function firstRun(){
+  const w=document.createElement('div');w.className='wl';
+  const F={role:'both',app:'blender',autostart:true,auto_update:true};
+  const roles=[['both','Manager and render PC','Holds the queue and renders too. Pick this on your main PC.'],
+    ['worker','Render PC','Renders for a Manager on another PC.'],['manager','Manager only','Holds the queue, renders nothing.']];
+  const apps=[['blender','Blender',1],['unreal','Unreal',1],['maya','Maya',0],['max','3ds Max',0],['c4d','Cinema 4D',0]];
+  function draw(){
+    w.innerHTML=`<div class="box"><div class="hero"><img src="/logo.png" alt=""><div><h3>Welcome to Kiloframe</h3><p>Your PCs, one render farm. Two questions and you're set.</p></div></div>
+    <div class="body"><label style="margin-top:0">What does this PC do?</label><div class="choices">${roles.map(([k,t,d])=>`<button class="choice ${F.role===k?'on':''}" data-role="${k}"><b>${t}</b>${d}</button>`).join('')}</div>
+    <label>What do you render?</label><div class="choices apps">${apps.map(([k,t,ok])=>`<button class="choice ${F.app===k?'on':''} ${ok?'':'off'}" ${ok?`data-app="${k}"`:'title="Coming later"'}><b>${t}</b>${ok?'':'coming later'}</button>`).join('')}</div>
+    <label><input type="checkbox" id="wAuto" ${F.autostart?'checked':''}>Start with Windows (in the tray)</label>
+    <label><input type="checkbox" id="wUpd" ${F.auto_update?'checked':''}>Install updates automatically</label></div>
+    <div class="foot"><button class="btn" id="wGo">Start</button></div></div>`;
+    w.querySelectorAll('[data-role]').forEach(b=>b.onclick=()=>{F.role=b.dataset.role;keep();draw()});
+    w.querySelectorAll('[data-app]').forEach(b=>b.onclick=()=>{F.app=b.dataset.app;keep();draw()});
+    w.querySelector('#wGo').onclick=async()=>{keep();try{const r=await api('/api/onboard',{role:F.role,primary_app:F.app,autostart:F.autostart,auto_update:F.auto_update});
+      w.remove();await refreshState();toast(r.restart?'Saved. Restart Kiloframe to switch role.':'All set');if(F.role==='worker')go('settings')}catch(e){toast(e.message,true)}};
+  }
+  function keep(){const a=w.querySelector('#wAuto'),u=w.querySelector('#wUpd');if(a)F.autostart=a.checked;if(u)F.auto_update=u.checked}
+  draw();document.body.appendChild(w);
+}
+
+/* ------------------------------------------------ loop */
+(async()=>{await refreshState();try{(await api('/api/workers')).workers.forEach(w=>WORKERS[w.id]=w.name)}catch(e){}go('queue')})();
+setInterval(async()=>{if(document.hidden)return;await refreshState();if(['queue','job','workers'].includes(S.page))render()},2500);
+</script>
+</body>
+</html>

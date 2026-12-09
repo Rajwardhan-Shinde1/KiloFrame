@@ -162,5 +162,11 @@ class ManagerClient:
                           self._headers("image/jpeg"))
         return json.loads(raw) if raw else {}
 
+    def jobs(self) -> list[dict]:
+        return self._call("GET", API_PREFIX + "jobs").get("jobs", [])
+
+    def job(self, job_id: int) -> dict | None:
+        return self._call("GET", f"{API_PREFIX}jobs/{int(job_id)}").get("job")
+
     def update_manifest(self) -> dict:  # Task 12
         return self._call("GET", API_PREFIX + "update/manifest")
