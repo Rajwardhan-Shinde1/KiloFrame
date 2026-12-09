@@ -32,6 +32,7 @@ class Runtime:
         self.agent = None
         self.ui = None
         self.manager_error: str | None = None
+        self.updater = None
         self._client = None
         self._client_key = None
         self._stoppers: list = []
@@ -47,9 +48,16 @@ class Runtime:
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
         log.info("role: %s", self.role)
+        from . import updater
+        threading.Thread(target=updater.cleanup_old, args=(self.wait_for_pid,),
+                         name="kf-cleanup", daemon=True).start()
         s = config.load()
         if self.is_manager:
             self._start_manager(s)
+            # the Manager updates itself from GitHub; workers follow the Manager
+            self.updater = updater.Updater(updater.github_source(), on_restart=self.quit_soon,
+                                           window_visible=lambda: self.visible, loop=True)
+            self._stoppers.append(self.updater.stop)
         if self.is_worker and self.start_worker:
             self._start_worker()
         from .ui_server import UIServer
@@ -77,7 +85,7 @@ class Runtime:
         from .worker.agent import WorkerAgent
         if self.role == "both" and self.service and not config.load().get("worker_id"):
             self.pair_with_self()
-        self.agent = WorkerAgent(self.client, config.load)
+        self.agent = WorkerAgent(self.client, config.load, on_restart=self.quit_soon)
         self.agent.start()
         self._stoppers.append(self.agent.stop)
 
@@ -111,6 +119,19 @@ class Runtime:
             self.service.roots = list(s["shared_roots"])
             self.service.drive_letters = dict(s["drive_letters"])
             self.service.name = s["pc_name"]
+
+    def quit_soon(self) -> None:
+        """For the updater: quit from another thread (shutdown joins worker threads)."""
+        threading.Thread(target=self.shutdown, name="kf-quit", daemon=True).start()
+
+    def update_all(self) -> int:
+        """Manager: look for a newer release now, and tell every PC to follow."""
+        n = self.service.request_update_all() if self.service else 0
+        if self.updater:
+            self.updater.poke()
+        if self.agent and not self.service:
+            self.agent.request_update()  # with a Manager here, its flag tells this worker
+        return n
 
     def shutdown(self) -> None:
         if self.done.is_set():
@@ -149,4 +170,7 @@ class Runtime:
         return not config.load()["render_enabled"]
 
     def check_updates(self) -> None:
-        pass  # wired to the updater in Task 12
+        if self.updater:
+            self.updater.poke()
+        elif self.agent:
+            self.agent.request_update()

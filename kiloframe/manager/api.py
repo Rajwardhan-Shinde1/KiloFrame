@@ -9,6 +9,7 @@ Safety (spec §5.3):
 """
 from __future__ import annotations
 
+import base64
 import ipaddress
 import json
 import logging
@@ -65,6 +66,16 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_file(self, path: Path) -> None:
+        size = path.stat().st_size
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(size))
+        self.end_headers()
+        with path.open("rb") as f:
+            while chunk := f.read(1 << 20):
+                self.wfile.write(chunk)
 
     def _length(self) -> int:
         try:
@@ -128,8 +139,18 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         if not self._worker():
             return self._refuse_auth()
-        if route in ("update/manifest", "update/exe"):
-            return self._send(404, {"error": "no update available"})  # Task 12
+        if route == "update/manifest":
+            rel = self.svc.release_fn()
+            if not rel:
+                return self._send(404, {"error": "This Manager has no verified release to share."})
+            raw, sig, m = rel
+            return self._send(200, {"manifest": base64.b64encode(raw).decode(),
+                                    "sig": sig.decode().strip(), "version": m["version"]})
+        if route == "update/exe":
+            rel, exe = self.svc.release_fn(), self.svc.exe_fn()
+            if not (rel and exe):
+                return self._send(404, {"error": "This Manager has no verified release to share."})
+            return self._send_file(exe)
         if route == "jobs":  # read-only queue view for worker-only PCs
             return self._send(200, {"jobs": self.svc.queue.jobs(), "manager": self.svc.name})
         m = re.match(r"^jobs/(\d+)$", route)
@@ -199,6 +220,9 @@ class _Handler(BaseHTTPRequestHandler):
         caps = self.svc.queue.worker_caps(wid)
         if caps is None:
             return self._send(409, {"error": "send hello first"})
+        # a PC on another version takes no tasks until it has updated (spec §7)
+        if self.svc.take_update_request(wid) or caps.version != __version__:
+            return self._send(200, {"task": None, "update": True, "version": __version__})
         t = self.svc.queue.next_task(caps)
         return self._send(200, {"task": t.to_dict() if t else None})
 
@@ -224,7 +248,7 @@ class _Handler(BaseHTTPRequestHandler):
         if d is None:
             return self._send(400, {"error": "bad request"})
         self.svc.queue.fail(tid, wid, str(d.get("reason") or "unknown error"),
-                            bool(d.get("oom")))
+                            bool(d.get("oom")), on_gpu=bool(d.get("gpu")))
         return self._send(200, {"ok": True})
 
     def _thumb(self, wid, tid, q):
@@ -263,6 +287,9 @@ class ManagerService:
         self.drive_letters = dict(drive_letters or {})
         self.name = name
         self.pairing = PairingCodes()
+        from .. import updater
+        self.release_fn = updater.own_release   # (manifest, sig, m) this PC can serve, or None
+        self.exe_fn = updater.exe_path
         self.httpd: ThreadingHTTPServer | None = None
         self.udp: socket.socket | None = None
         self._stop = threading.Event()
@@ -289,6 +316,18 @@ class ManagerService:
     def task_of(self, tid: int, wid: str) -> bool:
         r = self.queue.db.one("SELECT worker, last_failed_worker FROM tasks WHERE id=?", (tid,))
         return bool(r) and wid in (r["worker"], r["last_failed_worker"])
+
+    def take_update_request(self, wid: str) -> bool:
+        """'Update all PCs' was clicked: tell this worker once."""
+        r = self.queue.db.one("SELECT update_requested FROM workers WHERE id=?", (wid,))
+        if r and r["update_requested"]:
+            self.queue.db.x("UPDATE workers SET update_requested=0 WHERE id=?", (wid,))
+            return True
+        return False
+
+    def request_update_all(self) -> int:
+        self.queue.db.x("UPDATE workers SET update_requested=1")
+        return self.queue.db.one("SELECT COUNT(*) AS n FROM workers")["n"]
 
     def unpair(self, wid: str) -> None:
         self.queue.db.x("DELETE FROM workers WHERE id=?", (wid,))

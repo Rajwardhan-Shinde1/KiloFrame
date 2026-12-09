@@ -46,7 +46,8 @@ def eligible(task: TaskSpec, caps: WorkerCaps) -> bool:
     if inst is None:
         return False
     gpu_free = _has_gpu(inst) and not caps.gpu_busy and caps.device_override != "cpu"
-    needs_gpu = task.device == "gpu" or task.needs.get("gpu")
+    needs_gpu = (task.device == "gpu" or task.needs.get("gpu")) and \
+        task.needs.get("device") != "cpu"
     if needs_gpu and not gpu_free:
         return False
     if task.needs.get("min_vram_gb") and not (gpu_free and _max_vram(caps) > task.needs["min_vram_gb"]):
@@ -56,9 +57,29 @@ def eligible(task: TaskSpec, caps: WorkerCaps) -> bool:
     return True
 
 
-def on_fail(needs: dict, caps: WorkerCaps | None, oom: bool) -> dict:
-    """After an out-of-memory failure, the retry needs a PC with more memory than this one."""
+def effective_device(task: TaskSpec, caps: WorkerCaps) -> str:
+    """The device this PC should really use for the task: 'gpu' or 'cpu'.
+
+    Auto = GPU when this PC has a free one, else CPU; CPU after the task failed on a GPU.
+    A busy GPU (training app running) or a PC set to CPU always means CPU for Auto jobs."""
+    if task.needs.get("device") == "cpu" or task.device == "cpu" or caps.device_override == "cpu":
+        return "cpu"
+    if task.device == "gpu" or caps.device_override == "gpu":
+        return "gpu"
+    inst = pick_install(task, caps)
+    gpu_free = bool(inst and _has_gpu(inst)) and not caps.gpu_busy
+    return "gpu" if gpu_free else "cpu"
+
+
+def on_fail(needs: dict, caps: WorkerCaps | None, oom: bool, on_gpu: bool = False,
+            device: str = "auto") -> dict:
+    """Auto jobs: a task that failed on a GPU is retried on CPU (the user's rule: GPU first,
+    CPU as the fallback). Otherwise after out-of-memory the retry needs more memory."""
     needs = dict(needs)
+    if on_gpu and device == "auto":
+        needs["device"] = "cpu"
+        needs.pop("min_vram_gb", None)
+        return needs
     if not (oom and caps):
         return needs
     vram = _max_vram(caps)

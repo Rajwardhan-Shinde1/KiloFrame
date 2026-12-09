@@ -95,3 +95,38 @@ def test_render_disabled_and_root_missing():
 
 def test_unknown_renderer_not_eligible():
     assert not match.eligible(task(renderer="unreal"), caps())
+
+
+# ---------------------------------------------------------------- GPU first, CPU fallback
+def test_auto_uses_gpu_when_free_cpu_when_busy():
+    assert match.effective_device(task("auto"), caps()) == "gpu"
+    assert match.effective_device(task("auto"), caps(gpu_busy=True)) == "cpu"   # training runs
+    assert match.effective_device(task("auto"), caps(devices=("CPU",))) == "cpu"
+    assert match.effective_device(task("auto"), caps(override="cpu")) == "cpu"
+    assert match.effective_device(task("cpu"), caps()) == "cpu"
+
+
+def test_auto_task_failed_on_gpu_falls_back_to_cpu():
+    needs = match.on_fail({"version": "5.1"}, caps(), oom=True, on_gpu=True, device="auto")
+    assert needs == {"version": "5.1", "device": "cpu"}
+    t = task("auto", needs=needs)
+    assert match.effective_device(t, caps()) == "cpu"           # same PC, now on CPU
+    assert match.eligible(t, caps(gpu_busy=True, devices=("CPU",)))
+
+
+def test_gpu_only_job_does_not_fall_back():
+    needs = match.on_fail({"version": "5.1"}, caps(), oom=True, on_gpu=True, device="gpu")
+    assert needs.get("device") is None and needs["min_vram_gb"] == 32.0
+
+
+def test_queue_records_gpu_failure_as_cpu_retry(tmp_path):
+    q = Queue(tmp_path / "q.db", eligible=match.eligible, on_fail=match.on_fail)
+    spec = JobSpec("blender", ROOT + r"\p\a.blend", 1, 2, 2, ROOT + r"\p\out\f_####",
+                   device="auto", options={"version": "5.1"})
+    from kiloframe.renderers import get
+    q.submit(spec, get("blender").split(spec))
+    c = caps()
+    q.update_worker(c)
+    t = q.next_task(c)
+    q.fail(t.task_id, "A", "CUDA error: Out of memory", oom=True, on_gpu=True)
+    assert q.job(t.job_id)["tasks"][0]["needs"]["device"] == "cpu"

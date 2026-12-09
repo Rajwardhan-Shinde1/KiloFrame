@@ -289,7 +289,7 @@ async function pageNew(m){
     <div><label>First frame</label><input id="jStart" type="number" value="1"></div>
     <div><label>Last frame</label><input id="jEnd" type="number" value="250"></div>
     <div><label>Frames per task</label><input id="jChunk" type="number" value="5" min="1"></div>
-    <div><label>Device</label><select id="jDev"><option value="auto">Auto (GPU where free)</option><option value="gpu">GPU only</option><option value="cpu">CPU only</option></select></div>
+    <div><label>Device</label><select id="jDev"><option value="auto">GPU, CPU if busy or it fails</option><option value="gpu">GPU only</option><option value="cpu">CPU only</option></select></div>
     <div><label>Priority</label><input id="jPri" type="number" value="50" min="0" max="100"></div>
     <div><label>Samples <span class="muted">(blank: from file)</span></label><input id="jSamples" type="number" min="1"></div>
     <div><label>Resolution %</label><input id="jRes" type="number" min="1" max="100" placeholder="from file"></div>
@@ -324,7 +324,7 @@ async function pageWorkers(m){
   d.workers.forEach(w=>WORKERS[w.id]=w.name);
   const online=d.workers.filter(w=>w.state!=='offline').length;
   let h=`<div class="head"><div><h1>PCs</h1><p class="sub">${online} of ${d.workers.length} online. A PC joins with the code from Settings → Add a PC.</p></div>
-    <div class="r"><button class="btn ghost" onclick="go('settings');setTimeout(newCode,50)">Add a PC</button><button class="btn ghost" disabled title="Comes with farm updates">Update all PCs</button></div></div>`;
+    <div class="r"><button class="btn ghost" onclick="go('settings');setTimeout(newCode,50)">Add a PC</button><button class="btn ghost" onclick="updateAll()">Update all PCs</button></div></div>`;
   if(!d.workers.length) h+=`<div class="panel empty"><b>No PCs yet</b><p>Install Kiloframe on another PC and enter the pairing code from Settings.</p></div>`;
   h+=`<div class="wcards">`;
   for(const w of d.workers){
@@ -366,11 +366,31 @@ async function pageSettings(m){
      <div class="row" style="margin-top:12px"><button class="btn" onclick="saveSettings()">Save</button></div></div>
   </div><div>
    <div class="panel" id="pairPanel"></div>
+   <div class="panel" id="updPanel"></div>
   </div></div>`;
-  shareCheck();
+  shareCheck();updPanel();
   $('#sRole').value=s.role;$('#sDev').value=s.device_override;$('#sTheme').value=s.theme||'system';
   pairPanel();
 }
+const UPD_WORDS={idle:'Not checked yet',checking:'Checking…',uptodate:'Up to date',downloading:'Downloading…',
+  ready:'Update ready',installing:'Installing…',error:'Update failed',off:'Updates are off','follows-manager':'Follows the Manager'};
+async function updPanel(){
+  const p=$('#updPanel'); if(!p)return;
+  try{const u=await api('/api/update');
+    p.innerHTML=`<h2>Updates <span class="r">Kiloframe ${esc(u.current)}</span></h2>
+      <div class="row"><span class="pill"><span class="dot ${u.state==='error'?'failed':u.state==='ready'?'running':['off','idle','follows-manager'].includes(u.state)?'queued':'done'}"></span>${esc(UPD_WORDS[u.state]||u.state)}${u.latest&&u.latest!==u.current?' · '+esc(u.latest):''}</span>
+      <button class="btn ghost sm" onclick="updCheck()">Check now</button>
+      ${u.state==='ready'?'<button class="btn sm" onclick="updInstall()">Restart and update</button>':''}</div>
+      <p class="muted" style="font-size:12.5px;margin:10px 0 0">${u.state==='follows-manager'?'This PC takes the same version as its Manager, between renders.':
+        'This PC checks GitHub every 6 hours. Other PCs take the same version from here, between renders.'}
+      ${u.unavailable?'<br>'+esc(u.unavailable):''}${u.error?'<br><span style="color:var(--crit)">'+esc(u.error)+'</span>':''}
+      ${u.worker_error?'<br><span style="color:var(--crit)">'+esc(u.worker_error)+'</span>':''}</p>`;
+  }catch(e){p.textContent=e.message}
+}
+async function updCheck(){try{await api('/api/update/check',{});toast('Checking for updates…');setTimeout(updPanel,3000)}catch(e){toast(e.message,true)}}
+async function updInstall(){try{await api('/api/update/install',{});toast('Restarting with the update…')}catch(e){toast(e.message,true)}}
+async function updateAll(){if(!confirm('Update every PC to this version? PCs that are rendering finish their task first.'))return;
+  try{const r=await api('/api/workers/update-all',{});toast('Asked '+r.pcs+' PC'+(r.pcs===1?'':'s')+' to update')}catch(e){toast(e.message,true)}}
 let SHARES=[];
 async function shareCheck(){
   const el=$('#shareList'); if(!el)return;

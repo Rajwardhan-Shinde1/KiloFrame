@@ -11,6 +11,7 @@ Rules (spec §5.2, §5.3, §5.7):
 """
 from __future__ import annotations
 
+import dataclasses
 import io
 import logging
 import ntpath
@@ -147,7 +148,9 @@ class WorkerAgent:
                  caps_fn: Callable[[dict], WorkerCaps] | None = None,
                  renderer_override: Callable[[str], object] | None = None,
                  energy_fn: Callable[[str, float], dict | None] | None = None,
-                 ensure_fn: Callable[..., list] | None = None):
+                 ensure_fn: Callable[..., list] | None = None,
+                 update_fn: Callable[[object], dict] | None = None,
+                 on_restart: Callable[[], None] | None = None):
         self.client_factory = client_factory
         self.settings_fn = settings_fn
         self.caps_fn = caps_fn or default_caps
@@ -158,6 +161,12 @@ class WorkerAgent:
         self.ensure_fn = ensure_fn
         self._roots_key = None
         self.shares: list[dict] = []
+        if update_fn is None:
+            from ..updater import update_worker
+            update_fn = lambda client: update_worker(client, on_restart=on_restart)  # noqa: E731
+        self.update_fn = update_fn
+        self._update_pending = False
+        self.update_error: str | None = None
         self._paused = False
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -192,6 +201,15 @@ class WorkerAgent:
         self._paused = bool(on)
         self._caps_at = 0.0  # tell the Manager at the next poll
         self._wake.set()
+
+    def request_update(self) -> None:
+        """Update when the current task (if any) has finished."""
+        self._update_pending = True
+        self._wake.set()
+
+    @property
+    def update_pending(self) -> bool:
+        return self._update_pending
 
     def recheck_shares(self) -> None:
         """After a Fix: check the shared folders again and tell the Manager."""
@@ -233,11 +251,16 @@ class WorkerAgent:
         self._ensure_shares(s)
         paused = self._paused or not s.get("render_enabled", True)
         caps = self._refresh_caps(client, s, paused)
+        if self._update_pending:  # only reached between tasks
+            return self._update(client)
         if paused:
             self._set("paused")
             return self.POLL_EVERY_S
         self._set("idle")
         task = client.next_task()
+        if getattr(client, "update_requested", False):
+            self._update_pending = True
+            return 0.0
         if task is None:
             return self.POLL_EVERY_S
         self.run_task(client, task, caps, s)
@@ -257,6 +280,31 @@ class WorkerAgent:
             log.exception("shared-folder check failed")
         self._caps = None  # report the new roots_ok with the next hello
 
+    UPDATE_RETRY_S = 60
+
+    def _update(self, client) -> float:
+        self._set("updating")
+        try:
+            res = self.update_fn(client) or {}
+        except Exception as e:  # noqa: BLE001
+            res = {"state": "error", "error": str(e)}
+        state = res.get("state")
+        if res.get("restarting"):
+            return self.UPDATE_RETRY_S  # this process is about to quit
+        if state == "uptodate":
+            self._update_pending = False
+            self.update_error = None
+            return 0.0
+        if state == "off":  # can't update here; ask again in a minute, never spin
+            self._update_pending = False
+            self.update_error = "This PC can't update itself (running from source)."
+            self._set("updating", self.update_error)
+            return self.UPDATE_RETRY_S
+        self.update_error = res.get("error") or "Update failed"
+        log.warning("update failed: %s", self.update_error)
+        self._set("updating", self.update_error)
+        return self.UPDATE_RETRY_S
+
     def _refresh_caps(self, client, s: dict, paused: bool) -> WorkerCaps:
         """hello on start, every 10 minutes, and when pause or the busy GPU flips."""
         now = time.time()
@@ -270,8 +318,10 @@ class WorkerAgent:
         old = (self._caps.gpu_busy, self._caps.render_enabled) if self._caps else None
         caps.render_enabled = not paused
         if old != flags or now - self._caps_at > self.HELLO_EVERY_S:
-            client.hello(caps)
+            reply = client.hello(caps) or {}
             self._caps_at = now
+            if reply.get("version") and reply["version"] != __version__:
+                self._update_pending = True  # follow the Manager's version
         self._caps = caps
         return caps
 
@@ -287,6 +337,13 @@ class WorkerAgent:
             with self._lock:
                 self._task, self._proc = None, None
                 self._state = "idle"
+
+    @staticmethod
+    def _live_caps(caps: WorkerCaps, s: dict) -> WorkerCaps:
+        """caps with the busy-GPU flag as it is right now (training may have just started)."""
+        from ..hw import busy_apps_running
+        busy = bool(busy_apps_running(s.get("gpu_busy_apps") or []))
+        return dataclasses.replace(caps, gpu_busy=caps.gpu_busy or busy)
 
     def _refuse(self, client, t: TaskSpec, reason: str) -> str:
         log.warning("task %s refused: %s", t.task_id, reason)
@@ -314,6 +371,9 @@ class WorkerAgent:
                 raise OSError
         except OSError:
             return self._refuse(client, t, f"Can't write to {folder}")
+        # the real device for this PC: CPU while the GPU is busy (training), after a GPU
+        # failure, or when this PC is set to CPU; the Manager's "auto" never reaches Blender
+        t = dataclasses.replace(t, device=match.effective_device(t, self._live_caps(caps, s)))
         argv = renderer.command(t, install, task_tag(t),
                                 never_run_scripts=bool(s.get("never_run_scene_scripts")))
         return self._execute(client, t, renderer, argv)
@@ -334,7 +394,8 @@ class WorkerAgent:
 
         pending: list[str] = []
         saved: list[tuple[int | None, str]] = []
-        last = {"frame": None, "frac": None, "error": None, "tail": None, "oom": False}
+        last = {"frame": None, "frac": None, "error": None, "tail": None, "oom": False,
+                "gpu": t.device == "gpu"}
         got = threading.Event()
 
         def reader():
@@ -348,6 +409,8 @@ class WorkerAgent:
                         last["error"] = line.strip()
                     if renderer.is_oom(line):
                         last["oom"] = True
+                    if line.startswith("KILOFRAME_DEVICE "):
+                        last["gpu"] = line.split()[1].upper() not in ("CPU", "ENGINE")
                     p = renderer.parse_line(line)
                     if p is not None:
                         if p.saved:
@@ -430,7 +493,7 @@ class WorkerAgent:
             reason = f"Only {n_saved} of {expected} frames were saved"
         else:
             reason = last["error"] or last["tail"] or f"{t.renderer} stopped with code {rc}"
-        client.fail(t.task_id, reason[:500], bool(last["oom"]))
+        client.fail(t.task_id, reason[:500], bool(last["oom"]), gpu=bool(last["gpu"]))
         return "failed"
 
     def _kill(self) -> None:

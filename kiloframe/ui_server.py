@@ -206,6 +206,14 @@ def make_handler(rt, port: int):
                 m = re.match(r"^/api/thumbs/(\d+)/([^/]+)$", u.path)
                 if m:
                     return self._thumb(int(m.group(1)), m.group(2))
+                if u.path == "/api/update":
+                    a = rt.agent
+                    st = rt.updater.status() if rt.updater else {
+                        "current": __version__, "state": "follows-manager", "error": None,
+                        "unavailable": None, "auto": config.load()["auto_update"]}
+                    st["worker_error"] = a.update_error if a else None
+                    st["worker_pending"] = a.update_pending if a else False
+                    return self._json(st)
                 if u.path == "/api/shares":
                     from . import shares
                     st = config.load()
@@ -389,6 +397,18 @@ def make_handler(rt, port: int):
                                        f"{getattr(e, 'reason', None) or e}"}, 400)
                 client.save_pairing(host, port, res)
                 return self._json({"ok": True, "manager": res.get("manager")})
+            if p == "/api/update/check":
+                rt.check_updates()
+                return self._json({"ok": True})
+            if p == "/api/update/install":
+                if not rt.updater:
+                    return self._json({"error": "This PC updates from its Manager."}, 409)
+                threading.Thread(target=rt.updater.install, daemon=True).start()
+                return self._json({"ok": True})
+            if p == "/api/workers/update-all":
+                if not self._need_manager():
+                    return
+                return self._json({"ok": True, "pcs": rt.update_all()})
             if p == "/api/shares/fix":
                 from . import shares
                 st = config.load()

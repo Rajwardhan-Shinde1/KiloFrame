@@ -172,3 +172,58 @@ def test_task_tag_and_energy_hook(farm):
     t, result = run_once(farm)
     assert result == "done" and seen[0][0] == task_tag(t) == str(t.task_id)
     assert farm.svc.queue.job(jid)["tasks"][0]["energy"] == {"cpu_wh": 1.0}
+
+
+def test_worker_waits_for_task_end(farm):
+    """An update asked for mid-render waits until that task has finished."""
+    calls = []
+    farm.agent.update_fn = lambda c: calls.append(farm.agent.status()["state"]) or \
+        {"state": "uptodate"}
+    jid = submit(farm, 1, 1, 1, fake=["--sleep", "1.5"])
+    farm.agent.start()
+    assert wait_for(lambda: farm.agent.status()["state"] == "rendering", timeout=10)
+    farm.agent.request_update()
+    time.sleep(0.8)
+    assert calls == [] and farm.agent.status()["state"] == "rendering"
+    assert wait_for(lambda: calls, timeout=15)
+    assert farm.svc.queue.job(jid)["tasks"][0]["state"] == "done"
+    assert calls == ["updating"] and not farm.agent.update_pending
+
+
+def test_failed_update_takes_no_tasks(farm):
+    farm.agent.update_fn = lambda c: {"state": "error", "error": "no route"}
+    farm.agent.UPDATE_RETRY_S = 0.3
+    farm.agent.request_update()
+    submit(farm, 1, 1, 1)
+    farm.agent.start()
+    assert wait_for(lambda: farm.agent.status()["error"] == "no route", timeout=5)
+    time.sleep(0.8)
+    assert FakeRenderer.started == 0 and farm.agent.status()["state"] == "updating"
+
+
+def test_busy_gpu_renders_on_cpu(farm, monkeypatch):
+    """An Auto job never reaches Blender as 'auto': with the GPU busy it is 'cpu'."""
+    seen = []
+
+    class Spy(FakeRenderer):
+        def command(self, task, install, task_tag, never_run_scripts=False):
+            seen.append(task.device)
+            return super().command(task, install, task_tag, never_run_scripts)
+    farm.agent.renderer_for = lambda name: Spy()
+    gpu_caps = farm.caps
+
+    def caps_gpu(s):
+        c = gpu_caps(s)
+        c.installs["blender"][0].devices = ["OPTIX", "CPU"]
+        return c
+    farm.caps = caps_gpu
+    import kiloframe.hw as hw
+    monkeypatch.setattr(hw, "busy_apps_running", lambda labels, procs=None: [])
+    spec = JobSpec("blender", str(farm.root / "a.blend"), 1, 1, 1,
+                   str(farm.root / "o" / "f_####"), device="auto")
+    spec_jid = farm.svc.queue.submit(spec, get("blender").split(spec))
+    run_once(farm)
+    monkeypatch.setattr(hw, "busy_apps_running", lambda labels, procs=None: ["python.exe (train_bpt.py)"])
+    farm.svc.queue.requeue_task(farm.svc.queue.job(spec_jid)["tasks"][0]["id"])
+    run_once(farm)
+    assert seen == ["gpu", "cpu"]

@@ -10,6 +10,7 @@ from ..manager.api import API_PREFIX, DISCOVER_MSG, private_ip
 from ..model import Progress, TaskSpec, WorkerCaps
 
 TIMEOUT_S = 10
+MAX_READ = 400_000_000  # the update exe; JSON answers are far smaller
 # LAN only: never route Manager traffic through a system proxy
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -88,7 +89,7 @@ def _request(host: str, port: int, method: str, path: str, body: bytes | None,
     req = urllib.request.Request(f"http://{host}:{int(port)}{path}", data=body,
                                  method=method, headers=headers)
     with _opener.open(req, timeout=timeout) as r:  # noqa: S310 (LAN only)
-        return r.read(10_000_000), r.headers.get("Content-Type", "")
+        return r.read(MAX_READ), r.headers.get("Content-Type", "")
 
 
 def pair(host: str, port: int, code: str, name: str) -> dict:
@@ -141,8 +142,12 @@ class ManagerClient:
     def hello(self, caps: WorkerCaps) -> dict:
         return self._call("POST", API_PREFIX + "hello", {"caps": caps.to_dict()})
 
+    update_requested = False   # set by next_task: the Manager wants this PC to update
+
     def next_task(self) -> TaskSpec | None:
-        t = self._call("POST", API_PREFIX + "tasks/next", {}).get("task")
+        d = self._call("POST", API_PREFIX + "tasks/next", {})
+        self.update_requested = bool(d.get("update"))
+        t = d.get("task")
         return TaskSpec.from_dict(t) if t else None
 
     def heartbeat(self, task_id: int, progress: Progress, log: list[str]) -> str:
@@ -152,9 +157,9 @@ class ManagerClient:
     def finish(self, task_id: int, energy: dict | None) -> dict:
         return self._call("POST", f"{API_PREFIX}tasks/{int(task_id)}/finish", {"energy": energy})
 
-    def fail(self, task_id: int, reason: str, oom: bool = False) -> dict:
+    def fail(self, task_id: int, reason: str, oom: bool = False, gpu: bool = False) -> dict:
         return self._call("POST", f"{API_PREFIX}tasks/{int(task_id)}/fail",
-                          {"reason": reason, "oom": bool(oom)})
+                          {"reason": reason, "oom": bool(oom), "gpu": bool(gpu)})
 
     def thumb(self, task_id: int, frame: int, jpeg: bytes) -> dict:
         raw, _ = _request(self.host, self.port, "POST",
@@ -168,5 +173,12 @@ class ManagerClient:
     def job(self, job_id: int) -> dict | None:
         return self._call("GET", f"{API_PREFIX}jobs/{int(job_id)}").get("job")
 
-    def update_manifest(self) -> dict:  # Task 12
+    def update_manifest(self) -> dict:
         return self._call("GET", API_PREFIX + "update/manifest")
+
+    def update_exe(self, limit: int) -> bytes:
+        raw, _ = _request(self.host, self.port, "GET", API_PREFIX + "update/exe", None,
+                          self._headers("application/octet-stream"), timeout=300)
+        if len(raw) > limit:
+            raise ValueError("download larger than expected")
+        return raw

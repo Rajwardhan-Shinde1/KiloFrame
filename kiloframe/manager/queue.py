@@ -30,7 +30,7 @@ class Queue:
         self.db = DB(db_path)
         self.logs_dir = Path(db_path).parent / "logs"
         self.eligible: Eligible = eligible or (lambda t, c: True)
-        self.on_fail: OnFail = on_fail or (lambda needs, caps, oom: needs)
+        self.on_fail: OnFail = on_fail or (lambda needs, caps, oom, **kw: needs)
 
     # ------------------------------------------------------------------ submit
     def submit(self, spec: JobSpec, tasks: list[TaskSpec], now: float | None = None) -> int:
@@ -108,20 +108,28 @@ class Queue:
         self.db.x("UPDATE tasks SET energy_json=? WHERE id=?", (json.dumps(energy), task_id))
 
     def fail(self, task_id: int, worker_id: str, reason: str, oom: bool = False,
-             now: float | None = None, caps: WorkerCaps | None = None) -> None:
+             now: float | None = None, caps: WorkerCaps | None = None,
+             on_gpu: bool = False) -> None:
         now = time.time() if now is None else now
         with self.db.lock:
             r = self.db.one("SELECT attempts, needs_json, state, worker FROM tasks WHERE id=?",
                             (task_id,))
             if not r or r["state"] != "running" or r["worker"] != worker_id:
                 return
-            self._fail_row(task_id, r, worker_id, reason, oom, now, caps)
+            self._fail_row(task_id, r, worker_id, reason, oom, now, caps, on_gpu)
 
-    def _fail_row(self, task_id, r, worker_id, reason, oom, now, caps):
+    def _fail_row(self, task_id, r, worker_id, reason, oom, now, caps, on_gpu=False):
         attempts = r["attempts"] + 1
         if caps is None and worker_id:
             caps = self.worker_caps(worker_id)
-        needs = self.on_fail(json.loads(r["needs_json"] or "{}"), caps, oom)
+        needs = json.loads(r["needs_json"] or "{}")
+        if on_gpu:
+            j = self.db.one("SELECT j.device FROM tasks t JOIN jobs j ON j.id=t.job_id "
+                            "WHERE t.id=?", (task_id,))
+            needs = self.on_fail(needs, caps, oom, on_gpu=True,
+                                 device=j["device"] if j else "auto")
+        else:
+            needs = self.on_fail(needs, caps, oom)
         state = "failed" if attempts >= MAX_ATTEMPTS else "queued"
         self.db.x("UPDATE tasks SET state=?, attempts=?, worker=NULL, last_failed_worker=?, "
                   "failed_at=?, last_error=?, last_oom=?, needs_json=? WHERE id=?",
