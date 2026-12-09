@@ -281,10 +281,10 @@ async function requeue(id){try{await api(`/api/tasks/${id}/requeue`,{});toast('Q
 async function pageNew(m){
   if(S.state&&!S.state.manager){m.innerHTML=`<h1>New job</h1><div class="note">Jobs are started on the Manager PC (${esc(S.state.manager_host||'not paired')}). This PC renders for it.</div>`;return}
   const st=await api('/api/settings'), roots=st.settings.shared_roots;
-  m.innerHTML=`<h1>New job</h1><p class="sub">The file and the output folder must be in a shared folder: ${roots.map(esc).join(', ')}.</p>
+  m.innerHTML=`<h1>New job</h1><p class="sub">${roots.length?`The file and the output folder must be in a shared folder: ${roots.map(esc).join(', ')}.`:`Pick your .blend file. If it's only on this PC, Kiloframe offers to share its folder so the other PCs can open it.`}</p>
   <div class="panel"><div class="form">
-    <div style="grid-column:1/-1"><label>Blender file</label><div class="pick"><input id="jScene" placeholder="\\\\192.168.1.240\\e\\Project\\shot.blend"><button class="btn ghost" onclick="pick('jScene','file')">Browse…</button></div></div>
-    <div style="grid-column:1/-1"><label>Save frames to <span class="muted">(#### becomes the frame number)</span></label><div class="pick"><input id="jOut" placeholder="\\\\192.168.1.240\\e\\Project\\render\\frame_####"><button class="btn ghost" onclick="pick('jOut','folder')">Browse…</button></div></div>
+    <div style="grid-column:1/-1"><label>Blender file</label><div class="pick"><input id="jScene" placeholder="\\\\SERVER\\Projects\\shot.blend"><button class="btn ghost" onclick="pick('jScene','file')">Browse…</button></div></div>
+    <div style="grid-column:1/-1"><label>Save frames to <span class="muted">(#### becomes the frame number)</span></label><div class="pick"><input id="jOut" placeholder="\\\\SERVER\\Projects\\render\\frame_####"><button class="btn ghost" onclick="pick('jOut','folder')">Browse…</button></div></div>
     <div><label>Name</label><input id="jName" placeholder="from the file name"></div>
     <div><label>First frame</label><input id="jStart" type="number" value="1"></div>
     <div><label>Last frame</label><input id="jEnd" type="number" value="250"></div>
@@ -301,6 +301,19 @@ async function pageNew(m){
   sc.addEventListener('change',()=>{if(!out.value&&sc.value){const p=sc.value.replace(/[^\\/]+$/,'');out.value=p+'render\\'+base(sc.value).replace(/\.blend$/i,'')+'_####'}});
 }
 async function pick(id,kind){try{const r=await api('/api/pick-file',{kind});if(r.path){const el=$('#'+id);el.value=kind==='folder'&&id==='jOut'?r.path.replace(/\\?$/,'\\')+'frame_####':r.path;el.dispatchEvent(new Event('change'))}}catch(e){toast(e.message,true)}}
+let OFFER=null;
+async function offerShare(btn){
+  btn.setAttribute('disabled','');btn.textContent='Sharing…';toast('Windows will ask for permission…');
+  try{const r=await api('/api/shares/share',{folder:OFFER.folder,name:OFFER.name});
+    if(r.ok){toast('Shared as '+r.root);return submitJob()}toast(r.problem,true)}catch(e){toast(e.message,true)}
+  btn.removeAttribute('disabled');btn.textContent='Share “'+OFFER.name+'” with the farm';
+}
+async function offerAdd(btn){
+  btn.setAttribute('disabled','');
+  try{const r=await api('/api/shares/add',{root:OFFER.root});
+    if(r.ok){toast('Added '+r.root);return submitJob()}toast(r.problem,true)}catch(e){toast(e.message,true)}
+  btn.removeAttribute('disabled');
+}
 async function submitJob(version){
   const n=id=>$('#'+id).value===''?null:Number($('#'+id).value);
   const opts={allow_scripts:$('#jScripts').checked};
@@ -312,8 +325,11 @@ async function submitJob(version){
   try{
     const r=await api('/api/jobs',body);
     if(r.job_id){toast('Job queued');go('job',r.job_id);return}
+    OFFER=r.share_offer;
     $('#jMsg').innerHTML=`<div class="warn"><b>Before this can render:</b><ul>${r.problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>
-      ${r.suggest_version?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="submitJob('${esc(r.suggest_version)}')">Render with Blender ${esc(r.suggest_version)}</button></div>`:''}</div>`;
+      ${r.suggest_version?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="submitJob('${esc(r.suggest_version)}')">Render with Blender ${esc(r.suggest_version)}</button></div>`:''}
+      ${OFFER&&OFFER.kind==='share'?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="offerShare(this)">Share “${esc(OFFER.name)}” with the farm</button><span class="muted" style="font-size:12px">Windows asks for permission once. Only your Windows account gets access.</span></div>`:''}
+      ${OFFER&&OFFER.kind==='add'?`<div class="row" style="margin-top:8px"><button class="btn sm" onclick="offerAdd(this)">Use ${esc(OFFER.root)} for the farm</button></div>`:''}</div>`;
   }catch(e){toast(e.message,true)}
   finally{$('#jGo')&&$('#jGo').removeAttribute('disabled')}
 }

@@ -14,7 +14,42 @@ def to_unc(path: str) -> str:
         import win32wnet
         return win32wnet.WNetGetUniversalName(path, 1)  # UNIVERSAL_NAME_INFO_LEVEL
     except Exception:  # noqa: BLE001  (local drive, or not connected)
+        pass
+    try:
+        return via_local_share(path, local_shares()) or path
+    except Exception:  # noqa: BLE001
         return path
+
+
+def local_shares() -> list[tuple[str, str]]:
+    """Folders this PC shares on the network: [(local folder, \\\\THIS-PC\\name)].
+    Hidden admin shares (C$, ADMIN$) and printers are left out."""
+    import socket
+
+    import win32net
+    host = socket.gethostname()
+    out, resume = [], 0
+    while True:
+        rows, _total, resume = win32net.NetShareEnum(None, 2, resume)
+        for r in rows:
+            name, local = r.get("netname", ""), r.get("path", "")
+            if r.get("type", 1) == 0 and local and not name.endswith("$"):
+                out.append((local, f"\\\\{host}\\{name}"))
+        if not resume:
+            return out
+
+
+def via_local_share(path: str, shares: list[tuple[str, str]]) -> str | None:
+    """D:\\Proj\\a.blend -> \\\\THIS-PC\\Proj\\a.blend when D:\\Proj is shared (longest match)."""
+    if not path or path.startswith("\\\\"):
+        return None
+    p = _norm(path)
+    for local, unc in sorted(shares, key=lambda s: len(s[0]), reverse=True):
+        lo = _norm(local)
+        if lo and (p == lo or p.startswith(lo + "\\")):
+            rest = ntpath.normpath(path)[len(lo):].lstrip("\\")
+            return unc + ("\\" + rest if rest else "")
+    return None
 
 
 def _norm(p: str) -> str:

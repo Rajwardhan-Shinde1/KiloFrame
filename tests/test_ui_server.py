@@ -118,3 +118,30 @@ def test_pair_code_and_join_local(rt):
 def test_index_served(rt):
     st, raw = call(rt, "GET", "/")
     assert st == 200 and b"Kiloframe" in raw
+
+
+def test_local_file_gets_share_offer(rt, tmp_path):
+    from kiloframe import ui_server
+    proj = tmp_path / "Panthera Onca!"
+    (proj / "render").mkdir(parents=True)
+    scene = blend(proj / "run.blend")
+    res = ui_server.check_job({"scene": str(scene), "output": str(proj / "render" / "f_####"),
+                               "frame_start": 1, "frame_end": 2, "chunk": 1}, [], [])
+    assert res["share_offer"] == {"kind": "share", "folder": str(proj), "name": "Panthera Onca"}
+    assert len(res["problems"]) == 1 and "only on this PC" in res["problems"][0]
+    assert "()" not in " ".join(res["problems"])
+
+
+def test_share_offer_never_a_whole_drive(tmp_path):
+    from kiloframe import ui_server
+    offer = ui_server.share_offer(r"C:\a\x.blend", r"D:\out\f_####")
+    assert offer == {"kind": "share", "folder": r"C:\a", "name": "a"}
+    assert ui_server.share_offer(r"C:\x.blend", r"C:\f_####") is None
+
+
+def test_own_share_not_in_farm_offers_add(monkeypatch):
+    from kiloframe import ui_server
+    monkeypatch.setattr(ui_server, "this_pc_names", lambda: {"pc1"})
+    assert ui_server.share_offer(r"\\PC1\Proj\x.blend", r"\\PC1\Proj\out\f") == \
+        {"kind": "add", "root": r"\\PC1\Proj"}
+    assert ui_server.share_offer(r"\\NAS\Proj\x.blend", r"\\NAS\Proj\f") is None

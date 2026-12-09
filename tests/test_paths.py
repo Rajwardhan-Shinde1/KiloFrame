@@ -42,3 +42,19 @@ def test_check_access_tmp(tmp_path):
 def test_check_access_missing(tmp_path):
     r = paths.check_access(str(tmp_path / "nope"))
     assert not r["read"] and not r["write"] and r["error"]
+
+
+SHARES = [(r"D:\Panthera Onca", r"\\PC1\Panthera Onca"), (r"D:\Panthera Onca\render", r"\\PC1\out")]
+
+
+def test_local_share_maps_to_unc_longest_first():
+    assert paths.via_local_share(r"d:\panthera onca\a.blend", SHARES) == r"\\PC1\Panthera Onca\a.blend"
+    assert paths.via_local_share(r"D:\Panthera Onca\render\f_####", SHARES) == r"\\PC1\out\f_####"
+    assert paths.via_local_share(r"D:\Panthera Onca", SHARES) == r"\\PC1\Panthera Onca"
+    assert paths.via_local_share(r"D:\Panthera Oncax\a", SHARES) is None
+    assert paths.via_local_share(r"\srv\e\a", SHARES) is None
+
+
+def test_to_unc_uses_this_pcs_shares(monkeypatch):
+    monkeypatch.setattr(paths, "local_shares", lambda: SHARES)
+    assert paths.to_unc(r"D:\Panthera Onca\a.blend") == r"\\PC1\Panthera Onca\a.blend"

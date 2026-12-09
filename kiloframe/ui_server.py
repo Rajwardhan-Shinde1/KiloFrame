@@ -100,6 +100,37 @@ def renderers_label(name: str) -> str:
 
 
 # ------------------------------------------------------------------ job form
+def this_pc_names() -> set[str]:
+    import socket
+    return {n.lower() for n in (socket.gethostname(), os.environ.get("COMPUTERNAME", ""),
+                                "localhost", "127.0.0.1") if n}
+
+
+def share_offer(scene: str, output: str) -> dict | None:
+    """What one click could fix when the scene isn't in the farm's shared folders.
+
+    A file on this PC's own drive -> share its project folder (never a whole drive).
+    A folder this PC already shares -> just add that share to the farm."""
+    if scene.startswith("\\\\"):
+        parts = scene.split("\\")
+        if len(parts) > 4 and parts[2].lower() in this_pc_names():
+            return {"kind": "add", "root": "\\\\" + parts[2] + "\\" + parts[3]}
+        return None
+    if not re.match(r"^[A-Za-z]:\\", scene):
+        return None
+    sdir = ntpath.dirname(ntpath.normpath(scene))
+    folder = sdir
+    odir = ntpath.dirname(ntpath.normpath(output)) if output else ""
+    if odir and ntpath.splitdrive(odir)[0].lower() == ntpath.splitdrive(sdir)[0].lower():
+        common = ntpath.commonpath([sdir, odir])
+        if len(common.rstrip("\\")) > 2:  # not "D:" itself
+            folder = common
+    if len(folder.rstrip("\\")) <= 2:
+        return None  # the file sits at the top of a drive: don't offer to share the drive
+    name = re.sub(r"[^A-Za-z0-9 _.-]", "", ntpath.basename(folder)).strip()[:60] or "Kiloframe"
+    return {"kind": "share", "folder": folder, "name": name}
+
+
 def check_job(body: dict, roots: list[str], all_caps: list[WorkerCaps]) -> dict:
     """Validate the New job form. -> {"problems", "suggest_version", "spec"}."""
     from .manager import match
@@ -124,14 +155,31 @@ def check_job(body: dict, roots: list[str], all_caps: list[WorkerCaps]) -> dict:
         return {"problems": ["Frames, frames per task and priority must be whole numbers."],
                 "suggest_version": None, "spec": None}
     problems += r.validate(spec)
-    if spec.scene and not inside_roots(spec.scene, roots):
+    offer = None
+    out_dir = ntpath.dirname(spec.output)
+    scene_ok = not spec.scene or inside_roots(spec.scene, roots)
+    out_ok = not spec.output or inside_roots(out_dir, roots)
+    if not scene_ok:
+        offer = share_offer(spec.scene, spec.output)
+    if offer and offer["kind"] == "share":
+        problems.append(f"{offer['folder']} is only on this PC, so the other PCs can't open "
+                        f"it. Make it a shared folder (button below) so every PC can.")
+        out_ok = out_ok or inside_roots(out_dir, [offer["folder"]])
+    elif offer:
+        problems.append(f"{offer['root']} is shared from this PC but isn't one of the farm's "
+                        f"shared folders yet.")
+        out_ok = out_ok or inside_roots(out_dir, [offer["root"]])
+    elif not scene_ok and roots:
         problems.append("The scene must be inside a shared folder (" + ", ".join(roots) +
                         ") so every PC can open it.")
+    elif not scene_ok:
+        problems.append("No shared folder is set up yet. Put the scene on a network drive "
+                        "every PC can open, or add one in Settings → Shared drives.")
     elif spec.scene and not os.path.isfile(spec.scene):
         problems.append("The scene file can't be found.")
-    out_dir = ntpath.dirname(spec.output)
-    if spec.output and not inside_roots(out_dir, roots):
-        problems.append("The output folder must be inside a shared folder.")
+    if not out_ok:
+        problems.append("The output folder must be inside a shared folder too, so every PC "
+                        "can save frames there.")
     suggest = None
     if not problems:
         file_v = r.file_version(spec.scene)
@@ -150,7 +198,7 @@ def check_job(body: dict, roots: list[str], all_caps: list[WorkerCaps]) -> dict:
                 problems.append(f"No PC with {label} has joined the farm yet.")
         if want:
             spec.options["version"] = want
-    return {"problems": problems, "suggest_version": suggest, "spec": spec}
+    return {"problems": problems, "suggest_version": suggest, "spec": spec, "share_offer": offer}
 
 
 # ------------------------------------------------------------------ server
@@ -328,7 +376,8 @@ def make_handler(rt, port: int):
                 res = check_job(body, config.load()["shared_roots"], caps)
                 if res["problems"]:
                     return self._json({"problems": res["problems"],
-                                       "suggest_version": res["suggest_version"]})
+                                       "suggest_version": res["suggest_version"],
+                                       "share_offer": res["share_offer"]})
                 spec = res["spec"]
                 jid = rt.queue.submit(spec, renderers.get(spec.renderer).split(spec))
                 return self._json({"job_id": jid})
@@ -432,6 +481,24 @@ def make_handler(rt, port: int):
                         st = config.save({"shared_roots": st["shared_roots"] + [res["root"]]})
                         rt.settings_changed(st)
                 return self._json(res)
+            if p == "/api/shares/add":
+                # a folder this PC already shares: make it one of the farm's shared folders
+                if not rt.is_manager:
+                    return self._json({"error": "Only the Manager PC changes shared folders."}, 409)
+                from .paths import check_access
+                root = str(body.get("root") or "").strip().rstrip("\\")
+                parts = root.split("\\")
+                if not (root.startswith("\\\\") and len(parts) == 4
+                        and parts[2].lower() in this_pc_names()):
+                    return self._json({"error": "That isn't a folder this PC shares."}, 400)
+                a = check_access(root)
+                if not (a["read"] and a["write"]):
+                    return self._json({"ok": False, "problem": "This PC can't write to " + root})
+                st = config.load()
+                if root not in st["shared_roots"]:
+                    st = config.save({"shared_roots": st["shared_roots"] + [root]})
+                    rt.settings_changed(st)
+                return self._json({"ok": True, "root": root})
             if p == "/api/pick-file":
                 return self._pick(body)
             if p == "/api/show":
